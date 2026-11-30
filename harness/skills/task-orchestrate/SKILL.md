@@ -101,7 +101,7 @@ report_path: .harness/state/reports/T03.md（コミットしない。.harness/st
 
 `files_scope` が重ならないタスクを `git worktree` で並列に回すなら、払い出した worktree ごとに実装役へ次をやらせる（指示に書く）。
 
-1. **`bash <main worktree>/.harness/bin/harness install` を最初に回す。** 配布物（CLI・スキル・hook）は gitignore 対象なので、新しい worktree には無い。`.harness/bin` だけ写しても `doctor` は FAIL のまま。source は main worktree の `.harness/source.local` を借りる。`core.hooksPath` は worktree 間で共有なので、install する前のコミットは pre-commit が無いまま黙って通る。
+1. **`bash <main worktree>/.harness/bin/harness install` を最初に回す。** 配布物（CLI・スキル・hook）は gitignore 対象なので、新しい worktree には無い。`.harness/bin` だけ写しても `doctor` は FAIL のまま。source は main worktree の `.harness/source.local` を借りる。`.githooks/pre-commit` は 2.0.0 からコミットされているので、install する前のコミットはフックが止める（直し方のコマンドも出る）。2.0.0 より前の分岐点から作った worktree にはフックが無く、黙って通る。
 2. install の後に `git status --porcelain` が空であること（`.gitignore` などに差分が出たら、戻さずに統括へ報告させる）。
 3. 統括のブランチに追いついているか（`git merge-base --is-ancestor <統括のブランチ> HEAD`）。古い分岐点で払い出されることがある。
 

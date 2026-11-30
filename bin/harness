@@ -424,9 +424,10 @@ plan() {
     echo -e "adapters/codex/hooks.json\t.codex/hooks.json\tmanaged"
     echo -e "adapters/codex/deny.sh\t.harness/scripts/codex-deny.sh\tmanaged"
   ;; esac
-  # git hooks
+  # git hooks。pre-commit は seed（コミットする）。core.hooksPath は相対パス（.githooks）なので、git worktree add
+  # で作った作業ツリーでは、その作業ツリーの .githooks が使われる。gitignore していると新しい作業ツリーにはフックが
+  # 無く、検査が黙って飛んでいた（2.0.0。決定 0016）。中身は数行の入口だけで、検査は managed の check.sh 側。
   echo -e "@pre-commit\t.githooks/pre-commit\tseed"
-  echo -e "post-checkout.sh\t.githooks/post-checkout\tseed"
 }
 
 # ペイロード側の内容をファイルに書き出す（src の種類ごとの生成を含む）
@@ -440,21 +441,23 @@ render_src() { # src dest_tmp
       # マーカーの版はペイロードの VERSION から埋める（手で合わせない）
       sed "s/<!-- harness:begin v=[^ ]* -->/<!-- harness:begin v=${HVER} -->/" "$PAYLOAD/$src" >"$tmp" ;;
     @pre-commit)
+      # seed なので harness update はこのファイルを書き換えない（2.0.0。決定 0016）。ここに判定を足すと、
+      # 配った後で直せなくなる。足したいものは check.sh（managed）に書く。
       cat >"$tmp" <<'EOF'
 #!/usr/bin/env bash
-# agent-harness managed: 速い検査だけを pre-commit で回す（有効化: git config core.hooksPath .githooks）
+# agent-harness の pre-commit の入口（コミットする。harness update は書き換えない）。
+# 速い検査（.harness/scripts/check.sh --fast）を回すだけ。検査ランナーはコミットしない配布物なので、
+# git worktree add で作った作業ツリーには harness install するまで無い。そのときは黙って通さずに止める。
 root="$(git rev-parse --show-toplevel)" || exit 1
-if [ ! -f "$root/.harness/scripts/check.sh" ]; then
-  printf '%s\n' 'agent-harness: 検査ランナーが無いためコミットを中断しました。README の手順で固定版を install してください。' >&2
-  exit 1
+[ -f "$root/.harness/scripts/check.sh" ] && exec bash "$root/.harness/scripts/check.sh" --fast
+main="$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
+echo "agent-harness: この作業ツリーには検査ランナー（.harness/scripts/check.sh）が無いので、コミットを止めた。" >&2
+if [ -n "$main" ] && [ "$main" != "$root" ] && [ -f "$main/.harness/bin/harness" ]; then
+  echo "  直し方: cd \"$root\" && bash \"$main/.harness/bin/harness\" install" >&2
+else
+  echo "  直し方: harness install を回す（clone した直後と同じ。手順は agent-harness の README の「導入」）" >&2
 fi
-expected="$(awk -F '"' '/"source_commit"[[:space:]]*:/ { print $4; exit }' "$root/.harness/manifest.json")" || exit 1
-installed="$(cat "$root/.harness/installed" 2>/dev/null)" || installed=
-if [ -z "$expected" ] || [ "$installed" != "$expected" ]; then
-  printf '%s\n' 'agent-harness: 固定版と導入済みの版が一致しません。固定版を install してください。' >&2
-  exit 1
-fi
-exec bash "$root/.harness/scripts/check.sh" --fast
+exit 1
 EOF
       ;;
     *) cp "$PAYLOAD/$src" "$tmp" ;;
@@ -670,7 +673,13 @@ apply_plan() { # agents mode(init|update)
       if [ "$dest" = ".githooks/pre-commit" ] && [ "$mode" = "update" ] && [ -f "$abs" ] &&
         [ "$(old_manifest_field "$dest" 3)" = "managed" ] &&
         [ "$(hash_of "$abs")" = "$(old_manifest_field "$dest" 4)" ]; then
-        cp "$tmp" "$abs"; n_up=$((n_up + 1)); info "  track $dest"
+        # 2.0.0 より前は managed（gitignore）だった。手を入れていなければ入口に差し替え、コミットさせる。
+        # 手を入れていれば下の分岐でそのまま残す（seed はプロジェクトの資産。中身の判断はプロジェクトに任せる）。
+        cp "$tmp" "$abs"; n_up=$((n_up + 1)); info "  track $dest (2.0.0 から seed。コミットする)"
+      elif [ "$dest" = ".githooks/pre-commit" ] && [ "$mode" = "update" ] && [ -f "$abs" ] &&
+        [ "$(old_manifest_field "$dest" 3)" = "managed" ]; then
+        n_keep=$((n_keep + 1))
+        info "  keep  $dest (手を入れてあるので残した。2.0.0 から seed＝コミットする。中身を確かめてからコミットする)"
       elif [ -f "$abs" ]; then n_keep=$((n_keep + 1)); else
         mkdir -p "$(dirname "$abs")"; cp "$tmp" "$abs"; n_seed=$((n_seed + 1)); info "  seed  $dest"
       fi
@@ -762,7 +771,7 @@ apply_plan() { # agents mode(init|update)
   rm -f "$OLD_ENTRIES_FILE"; OLD_ENTRIES_FILE=""
   hash_server_stop
 
-  chmod +x "$ROOT/.harness/bin/harness" "$ROOT/.githooks/pre-commit" "$ROOT/.githooks/post-checkout" "$ROOT/.harness/scripts/"*.sh 2>/dev/null || true
+  chmod +x "$ROOT/.harness/bin/harness" "$ROOT/.githooks/pre-commit" "$ROOT/.harness/scripts/"*.sh 2>/dev/null || true
   ensure_gitignore
   ensure_gitattributes
   case ",$agents," in *,claude,*) ensure_nested_claude_md;; esac
@@ -888,7 +897,7 @@ cmd_init() {
   fi
   merge_claude_settings "$agents"
   echo
-  info "コミットするのは manifest・seed（docs/、.harness/checks.sh）・AGENTS.md・CLAUDE.md・.claude/settings.json・.gitignore。"
+  info "コミットするのは manifest・seed（docs/、.harness/checks.sh、.githooks/pre-commit）・AGENTS.md・CLAUDE.md・.claude/settings.json・.gitignore。"
   info "     それ以外の配布物は .gitignore 済み。clone した先では harness install で入れる（lockfile 方式）。"
   info "次: docs/spec/ に何を作るかを書き、.harness/checks.sh に検査を登録する。セッション開始は session-catchup。"
   info "     導入直後の環境確認は harness doctor。"

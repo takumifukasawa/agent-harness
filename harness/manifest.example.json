@@ -14,6 +14,6 @@
     {"path":"AGENTS.md","src":"AGENTS.core.md","ownership":"merge","sha256":"<hash of managed block only>","source_sha256":"-"},
     {"path":"CLAUDE.md","src":"adapters/claude/CLAUDE.md.template","ownership":"managed","sha256":"<hash>","source_sha256":""},
     {"path":".claude/agents/implementer.md","src":"docs-template/roles/implementer.md","ownership":"generated","sha256":"<hash of output>","source_sha256":"<hash of docs/roles/implementer.md>"},
-    {"path":".githooks/pre-commit","src":"@pre-commit","ownership":"managed","sha256":"<hash>","source_sha256":""}
+    {"path":".githooks/pre-commit","src":"@pre-commit","ownership":"seed","sha256":"-","source_sha256":"-"}
   ]
 }

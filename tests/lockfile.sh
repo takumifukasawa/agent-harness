@@ -5,7 +5,8 @@
 # 終了コード: 全シナリオ pass で 0、1 つでも落ちれば 1。
 #
 # 守る不変条件:
-#   - 導入先がコミットするのは manifest・seed・AGENTS.md・CLAUDE.md・.claude/settings.json・.gitignore だけ。
+#   - 導入先がコミットするのは manifest・seed（2.0.0 から .githooks/pre-commit を含む）・AGENTS.md・CLAUDE.md・
+#     .claude/settings.json・.gitignore だけ。
 #     それ以外の配布物は .gitignore の管理ブロックに載る
 #   - manifest は source_commit（配った source のコミット）を持つ
 #   - install は source_commit の版をそのまま入れ、manifest を変えない（source が先に進んでいても）
@@ -63,12 +64,16 @@ clone_base() { # <dir>  BASE を clone する（コミットされた物だけ�
 L1() {
   local tracked bad
   tracked="$(git -C "$BASE" ls-files)"
-  bad="$(printf '%s\n' "$tracked" | grep -vE '^(\.harness/manifest\.json|\.harness/checks\.sh|\.githooks/(pre-commit|post-checkout)|AGENTS\.md|CLAUDE\.md|\.claude/settings\.json|\.gitignore|\.gitattributes|docs/.*)$' || true)"
+  bad="$(printf '%s\n' "$tracked" | grep -vE '^(\.harness/manifest\.json|\.harness/checks\.sh|\.githooks/pre-commit|AGENTS\.md|CLAUDE\.md|\.claude/settings\.json|\.gitignore|\.gitattributes|docs/.*)$' || true)"
   [ -z "$bad" ] || errors+=("コミットされてはいけない物が入った: $(printf '%s ' $bad)")
   for p in .harness/bin/harness .harness/scripts/check.sh .agents/skills/harness/SKILL.md .claude/agents/implementer.md .codex/hooks.json; do
     [ -f "$BASE/$p" ] || { errors+=("init が $p を配っていない"); continue; }
     git -C "$BASE" check-ignore -q "$p" || errors+=("$p が .gitignore に入っていない")
   done
+  # 2.0.0（決定 0016）: pre-commit の入口はコミットする。git worktree add で作った作業ツリーにもフックが来るように
+  [ "$(git -C "$BASE" ls-files -s -- .githooks/pre-commit | awk '{print $1}')" = 100755 ] ||
+    errors+=(".githooks/pre-commit が実行ビット付きでコミットされていない")
+  git -C "$BASE" check-ignore -q .githooks/pre-commit && errors+=(".githooks/pre-commit が ignore されている")
   git -C "$BASE" check-ignore -q CLAUDE.md && errors+=("CLAUDE.md が ignore されている（プロジェクトの内容が消える）")
   grep -q "\"source_commit\": \"$V1\"" "$BASE/.harness/manifest.json" || errors+=("manifest に source_commit=$V1 が無い")
   [ "$(cat "$BASE/.harness/installed" 2>/dev/null)" = "$V1" ] || errors+=(".harness/installed が $V1 ではない")
@@ -101,28 +106,31 @@ L2() {
 }
 L2; ok_or_fail "L2: clone 直後の install で配布物が入り、manifest と git status は変わらない"
 
-# linked worktree inherits hooksPath. Its tracked hook must block even before install.
-L2_worktree() {
-  local C="$WORK/l2-worktree" wt="$WORK/l2-linked"
+# ---------------------------------------------------------------- L2w: linked worktree は install するまでコミットを止める
+# core.hooksPath（.githooks）は相対パスで、設定は worktree 間で共有される。git worktree add で作った作業ツリーでは
+# その作業ツリーの .githooks が使われる。1.x はフックを gitignore していたので新しい作業ツリーにはフックが無く、
+# コミットが検査なしで通っていた（2.0.0。決定 0016）。
+L2w() {
+  local C="$WORK/l2w" wt="$WORK/l2w-linked" fix
   clone_base "$C"
-  git -C "$C" config core.hooksPath .githooks
-  git -C "$C" worktree add --detach "$wt" HEAD >/dev/null || { errors+=("worktree add failed"); return; }
-  [ -x "$wt/.githooks/pre-commit" ] || errors+=("tracked hook missing or not executable")
+  (cd "$C" && HARNESS_SOURCE="$SRC" bash "$SRC/bin/harness" install) >/dev/null 2>&1 || { errors+=("main の install に失敗した"); return; }
+  printf '%s\n' "$SRC" >"$C/.harness/source.local"
+  git -C "$C" worktree add -q --detach "$wt" HEAD >/dev/null 2>&1 || { errors+=("worktree add に失敗した"); return; }
+  [ -x "$wt/.githooks/pre-commit" ] || errors+=("新しい作業ツリーに実行できるフックが無い")
+  [ -f "$wt/.harness/scripts/check.sh" ] && errors+=("前提が崩れた: install 前の作業ツリーに検査ランナーがある")
   OUT="$(g -C "$wt" commit -q --allow-empty -m blocked 2>&1)"; CODE=$?
-  [ "$CODE" != 0 ] && printf '%s' "$OUT" | grep -q '検査ランナーが無い' ||
-    errors+=("worktree commit was not blocked with an install hint")
-  OUT="$(cd "$wt" && HARNESS_SOURCE="$SRC" bash "$SRC/bin/harness" install 2>&1)"; CODE=$?
-  [ "$CODE" = 0 ] || errors+=("worktree install failed")
-  [ "$(cat "$wt/.harness/installed")" = "$V1" ] || errors+=("worktree installed a different version")
-  printf '%s\n' 'old-version' > "$wt/.harness/installed"
-  OUT="$(g -C "$wt" commit -q --allow-empty -m wrong-version 2>&1)"; CODE=$?
-  [ "$CODE" != 0 ] && printf '%s' "$OUT" | grep -q '版が一致しません' ||
-    errors+=("worktree commit ran with the wrong installed version")
-  printf '%s\n' "$V1" > "$wt/.harness/installed"
+  [ "$CODE" != 0 ] || errors+=("install 前の作業ツリーでコミットが通った（検査が黙って飛んだ）")
+  printf '%s\n' "$OUT" | grep -q '検査ランナー.*が無いので、コミットを止めた' || errors+=("止めた理由を言わない")
+  # 直し方は、そのままコピペして回せるコマンド（main worktree の CLI で install）
+  fix="$(printf '%s\n' "$OUT" | sed -n 's/^  直し方: //p')"
+  printf '%s\n' "$fix" | grep -qF "$C/.harness/bin/harness\" install" || errors+=("直し方に main worktree の CLI での install が無い: $fix")
+  OUT="$(bash -c "$fix" 2>&1)" || errors+=("直し方のコマンドが失敗した")
+  [ -f "$wt/.harness/scripts/check.sh" ] || errors+=("直し方の後も検査ランナーが無い")
+  [ -z "$(git -C "$wt" status --porcelain)" ] || errors+=("install 後の作業ツリーに差分がある: $(git -C "$wt" status --porcelain | tr '\n' ' ')")
   OUT="$(g -C "$wt" commit -q --allow-empty -m allowed 2>&1)"; CODE=$?
-  [ "$CODE" = 0 ] || errors+=("worktree commit after install failed")
+  [ "$CODE" = 0 ] || errors+=("install 後の作業ツリーでコミットできない")
 }
-L2_worktree; ok_or_fail "L2: linked worktree blocks commits until the pinned version is installed"
+L2w; ok_or_fail "L2w: linked worktree では install するまでコミットを止め、コピペできる直し方を出す"
 
 # ---------------------------------------------------------------- L3: source が進んでも固定した版が入る
 L3() {
@@ -311,15 +319,11 @@ L13; ok_or_fail "L13: install / update は .gitignore の管理ブロックを�
 
 # ---------------------------------------------------------------- L14: linked worktree は main worktree の source.local を借りる
 L14() {
-  local C="$WORK/l14" W="$WORK/l14-wt" expected
+  local C="$WORK/l14" W="$WORK/l14-wt"
   cp -a "$BASE" "$C"
   printf '%s\n' "$SRC" >"$C/.harness/source.local"
-  OUT="$(g -C "$C" worktree add -q "$W" -b l14 2>&1)" || { errors+=("worktree を作れない: $OUT"); return; }
+  g -C "$C" worktree add -q "$W" -b l14 >/dev/null 2>&1 || { errors+=("worktree を作れない"); return; }
   [ ! -f "$W/.harness/source.local" ] || errors+=("前提が崩れた: worktree に source.local がある")
-  # L5 advances BASE. Compare with the checked-out manifest, not its initial revision.
-  expected="$(awk -F '"' '/"source_commit"[[:space:]]*:/ { print $4; exit }' "$W/.harness/manifest.json")"
-  [ -n "$expected" ] && [ "$(cat "$W/.harness/installed" 2>/dev/null)" = "$expected" ] ||
-    errors+=("post-checkout で固定版を自動導入できていない: $OUT")
   OUT="$(cd "$W" && bash "$SRC/bin/harness" install 2>&1)" || errors+=("worktree で HARNESS_SOURCE なしの install が失敗した")
   printf '%s\n' "$OUT" | grep -q 'main worktree の .harness/source.local' || errors+=("由来に main worktree の source.local と出ない")
   [ -f "$W/.harness/bin/harness" ] || errors+=("worktree に CLI が入っていない")
@@ -352,6 +356,65 @@ L15() {
   return 0
 }
 L15; ok_or_fail "L15: .harness/state/ のファイルが index にあれば doctor が FAIL にし、外し方を案内する"
+
+# ---------------------------------------------------------------- L16: 1.x（pre-commit が managed）からの update
+# 1.x の導入先を模す: pre-commit を 1.x の中身にし、manifest では managed、.gitignore の管理ブロックに載せ、index から外す。
+OLD_HOOK='#!/usr/bin/env bash
+# agent-harness managed: 速い検査だけを pre-commit で回す（有効化: git config core.hooksPath .githooks）
+exec bash "$(git rev-parse --show-toplevel)/.harness/scripts/check.sh" --fast'
+make_v1_project() { # <dir> <フックの中身>
+  local C="$1" h
+  cp -a "$BASE" "$C"
+  printf '%s\n' "$2" >"$C/.githooks/pre-commit"
+  h="$(printf '%s\n' "$OLD_HOOK" | git hash-object --stdin)"
+  sed "s#\"path\":\".githooks/pre-commit\",\"src\":\"@pre-commit\",\"ownership\":\"seed\",\"sha256\":\"[^\"]*\"#\"path\":\".githooks/pre-commit\",\"src\":\"@pre-commit\",\"ownership\":\"managed\",\"sha256\":\"$h\"#" \
+    "$C/.harness/manifest.json" >"$C/m.tmp" && cat "$C/m.tmp" >"$C/.harness/manifest.json" && rm -f "$C/m.tmp"
+  awk '{print} /^# >>> agent-harness managed/{print "/.githooks/pre-commit"}' "$C/.gitignore" >"$C/gi.tmp" &&
+    cat "$C/gi.tmp" >"$C/.gitignore" && rm -f "$C/gi.tmp"
+  g -C "$C" rm -q --cached .githooks/pre-commit && g -C "$C" commit -q --no-verify -am "v1 style"
+}
+L16() {
+  local C="$WORK/l16" D="$WORK/l16-custom"
+  make_v1_project "$C" "$OLD_HOOK"
+  grep -q '"ownership":"managed","sha256"' "$C/.harness/manifest.json" || { errors+=("setup: manifest を 1.x の形にできなかった"); return; }
+  git -C "$C" check-ignore -q .githooks/pre-commit || { errors+=("setup: pre-commit が ignore されていない"); return; }
+  OUT="$(cd "$C" && HARNESS_SOURCE="$SRC" bash .harness/bin/harness update 2>&1)"; CODE=$?
+  [ "$CODE" = 0 ] || errors+=("update の終了コード $CODE")
+  printf '%s\n' "$OUT" | grep -q 'track \.githooks/pre-commit' || errors+=("update が pre-commit を入口に差し替えたと言わない")
+  grep -q 'コミットを止めた' "$C/.githooks/pre-commit" || errors+=("pre-commit が 2.0.0 の入口になっていない")
+  git -C "$C" check-ignore -q .githooks/pre-commit && errors+=("update 後も pre-commit が ignore されている")
+  grep -q '"path":".githooks/pre-commit","src":"@pre-commit","ownership":"seed"' "$C/.harness/manifest.json" || errors+=("manifest が seed になっていない")
+  # コミットしていない間は doctor が言う。コミットすれば消える
+  OUT="$(cd "$C" && bash .harness/bin/harness doctor 2>&1)"
+  printf '%s\n' "$OUT" | grep -q '^WARN .*pre-commit がコミットされていない' || errors+=("update 直後に doctor がコミットを促さない")
+  g -C "$C" add .githooks/pre-commit .gitignore .harness/manifest.json
+  OUT="$(cd "$C" && bash .harness/bin/harness doctor 2>&1)"
+  printf '%s\n' "$OUT" | grep -q 'pre-commit がコミットされていない' && errors+=("index に載せた後も doctor がコミットを促す")
+  # 手を入れたフックは残す（seed はプロジェクトの資産）。残したことは言う
+  make_v1_project "$D" "$OLD_HOOK
+echo custom"
+  OUT="$(cd "$D" && HARNESS_SOURCE="$SRC" bash .harness/bin/harness update 2>&1)" || errors+=("custom: update が失敗した")
+  grep -q '^echo custom$' "$D/.githooks/pre-commit" || errors+=("custom: 手を入れた pre-commit を上書きした")
+  printf '%s\n' "$OUT" | grep -q 'keep  \.githooks/pre-commit' || errors+=("custom: 残したことを言わない")
+  return 0
+}
+L16; ok_or_fail "L16: 1.x からの update は、手を入れていない pre-commit を入口に差し替えてコミットさせ、手を入れたものは残す"
+
+# ---------------------------------------------------------------- L17: git でない source から導入してもコミットできる
+# PR #5 の最初の版は、pre-commit で manifest の source_commit と .harness/installed を比べて止めていた。git でない
+# source（git archive で展開したものなど）では source_commit が空で installed も無いので、全コミットが止まり、
+# install も通らないので直せなかった（seed なので update でも直らない）。入口は版を比べない。
+L17() {
+  local S="$WORK/l17-src" P="$WORK/l17"
+  mkdir -p "$S" "$P" && cp -R "$REPO/harness" "$REPO/bin" "$REPO/VERSION" "$REPO/CHANGELOG.md" "$S/"
+  g -C "$P" init -q -b main . && g -C "$P" commit -q --allow-empty -m init
+  OUT="$(cd "$P" && bash "$S/bin/harness" init --source "$S" 2>&1)" || { errors+=("git でない source から init できない"); return; }
+  [ "$(git -C "$P" config core.hooksPath)" = ".githooks" ] || errors+=("前提が崩れた: core.hooksPath が設定されていない")
+  g -C "$P" add -A
+  OUT="$(g -C "$P" commit -q -m harness 2>&1)"; CODE=$?
+  [ "$CODE" = 0 ] || errors+=("git でない source から導入したプロジェクトでコミットが止まった")
+}
+L17; ok_or_fail "L17: git でない source から導入しても、pre-commit はコミットを止めない（版を比べない）"
 
 echo
 echo "tests/lockfile.sh: pass=$passed fail=$failed"

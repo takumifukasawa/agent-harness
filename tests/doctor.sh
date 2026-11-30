@@ -171,7 +171,10 @@ ensure_fixture() { # 使い捨てプロジェクトに harness init した雛形
     cd "$FIXTURE" &&
     git init -q . &&
     git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init &&
-    bash "$REPO/bin/harness" init --source "$REPO"
+    bash "$REPO/bin/harness" init --source "$REPO" &&
+    # 2.0.0 から .githooks/pre-commit は seed（コミットする）。導入先が init の後にコミットした形に寄せて
+    # index に載せる（載せないと全シナリオに B6 の「コミットされていない」WARN が混ざる）。
+    git add .githooks/pre-commit
   ) >"$SHARED/fixture-init.log" 2>&1 || { errors+=("setup: フィクスチャ構築（harness init）に失敗した。出力: $(tail -20 "$SHARED/fixture-init.log")"); return 1; }
   # init が 0 で終わっても、雛形が欠けていることがあった（2026-11-25、並列実行のときに AGENTS.md が無かった）。
   # 欠けたフィクスチャで全シナリオが巻き添えで落ちる前に、ここで init の出力ごと報告する。
@@ -626,6 +629,43 @@ expect_no_hookspath() {
 }
 scenario "B6: core.hooksPath が外れていれば WARN（直し方のコマンドで直る）" setup_no_hookspath expect_no_hookspath
 
+# B6（2.0.0。決定 0016）: .githooks/pre-commit は seed（コミットする）。コミットしていないと、git worktree add
+# で作った作業ツリーにはフックが無く（core.hooksPath は相対パス）、そこでのコミットは検査なしで通る。
+setup_hook_untracked() {
+  setup_init || return 1
+  git -C "$PROJ" rm -q --cached .githooks/pre-commit >/dev/null 2>&1 ||
+    { errors+=("setup: pre-commit を index から外せなかった"); return 1; }
+}
+expect_hook_untracked() {
+  run_doctor
+  expect_code 0
+  expect_out '^WARN .*git hooks: \.githooks/pre-commit がコミットされていない'
+  expect_out '→.*git add \.githooks/pre-commit'
+  expect_not_out '^OK .*git hooks'
+  # 直し方どおり index に載せると OK
+  git -C "$PROJ" add .githooks/pre-commit
+  run_doctor
+  expect_not_out '^WARN .*git hooks'
+  expect_out '^OK .*git hooks'
+}
+scenario "B6: seed の pre-commit がコミットされていなければ WARN（linked worktree で検査が飛ぶ）" \
+  setup_hook_untracked expect_hook_untracked
+
+# 1.x の manifest（pre-commit は managed＝gitignore が正しい形）では、追跡していなくても言わない。
+setup_hook_untracked_v1() {
+  setup_hook_untracked || return 1
+  sed_i 's#\("path":"\.githooks/pre-commit","src":"@pre-commit","ownership":"\)seed#\1managed#' "$PROJ/.harness/manifest.json"
+  grep -q '"path":".githooks/pre-commit","src":"@pre-commit","ownership":"managed"' "$PROJ/.harness/manifest.json" ||
+    { errors+=("setup: manifest の ownership を managed にできなかった"); return 1; }
+}
+expect_hook_untracked_v1() {
+  run_doctor
+  expect_not_out 'pre-commit がコミットされていない'
+  expect_out '^OK .*git hooks'
+}
+scenario "B6: 1.x の manifest（pre-commit が managed）なら、追跡していなくても WARN にしない" \
+  setup_hook_untracked_v1 expect_hook_untracked_v1
+
 # B6. プロジェクトルートが git リポジトリでなければ（.git が無い）、core.hooksPath はそもそも
 # 設定できない（git config core.hooksPath ... は fatal: not in a git directory で落ちる。
 # 実測済み）。「未設定」と混同せず、根本原因を先に告げる（決定 0003）。
@@ -640,7 +680,9 @@ expect_no_git_repo() {
   expect_out '^WARN .*git リポジトリではない'
   expect_out 'fatal: not in a git directory'
   expect_out 'git init'
-  apply_fix "git init . && git config core.hooksPath .githooks"
+  # 2.0.0 から直し方に git add .githooks/pre-commit も入る（入れないと B6 の「コミットされていない」WARN が残る）
+  expect_out 'git add \.githooks/pre-commit'
+  apply_fix "git init . && git config core.hooksPath .githooks && git add .githooks/pre-commit"
   run_doctor
   expect_code 0
   expect_not_out '^WARN .*git リポジトリではない'
@@ -778,6 +820,9 @@ setup_managed_case_collision() {
     mv "$PROJ/.harness/scripts/seed-case.sh.new" "$PROJ/.harness/scripts/seed-case.sh" ||
     { errors+=("setup: seed-case.sh の上書きに失敗した"); return 1; }
   rm -f "$PROJ/.githooks/pre-commit"
+  # フィクスチャは pre-commit を index に載せている（2.0.0 から seed）。既存の Pre-commit だけがある形にする
+  git -C "$PROJ" rm -q --cached .githooks/pre-commit >/dev/null 2>&1 ||
+    { errors+=("setup: pre-commit を index から外せなかった"); return 1; }
   cat >"$PROJ/.githooks/Pre-commit" <<'HOOK'
 #!/usr/bin/env bash
 echo "unrelated script, not the harness hook"

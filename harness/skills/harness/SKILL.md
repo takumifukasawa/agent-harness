@@ -41,7 +41,7 @@ bash .harness/bin/harness <subcommand> [args]
     | bash -s -- init --source https://github.com/takumifukasawa/agent-harness.git
   ```
 
-入るもの: `AGENTS.md` の管理ブロック、`CLAUDE.md`（`@AGENTS.md`）、`.agents/skills/` と `.claude/skills/`、`docs/` の雛形、`.harness/`、`.githooks/pre-commit`。既存の `AGENTS.md` / `CLAUDE.md` は壊さず先頭に足すだけ。
+入るもの: `AGENTS.md` の管理ブロック、`CLAUDE.md`（`@AGENTS.md`）、`.agents/skills/` と `.claude/skills/`、`docs/` の雛形、`.harness/`、`.githooks/pre-commit`（2.0.0 からコミットする入口。linked worktree でも検査を飛ばさないため）。既存の `AGENTS.md` / `CLAUDE.md` は壊さず先頭に足すだけ。
 
 **`init` は足場を置くだけ。** 直後の `check` は seed の検査しか回らないので、続けて案内する:
 
