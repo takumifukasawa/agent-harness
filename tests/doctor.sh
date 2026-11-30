@@ -793,7 +793,7 @@ HOOK
 expect_managed_case_collision() {
   run_doctor
   expect_code 1
-  expect_out '^FAIL .*managed.*\.githooks/pre-commit.*既存の \.githooks/Pre-commit.*case 違いで衝突している'
+  expect_out '^FAIL .*seed.*\.githooks/pre-commit.*既存の \.githooks/Pre-commit.*case 違いで衝突している'
   expect_out 'git mv \.githooks/Pre-commit \.githooks/pre-commit'
   # #13（seed）と同じ語彙・同じ直し方であること（利用者から見て 2 つの別物にしない。B4）
   expect_out 'case 違いで衝突している'
@@ -803,7 +803,7 @@ expect_managed_case_collision() {
   expect_not_out '既存の \.githooks/Pre-commit と case 違いで衝突している'
   expect_out '^OK .*managed.*衝突は無い'
 }
-scenario "B12(managed): .githooks/pre-commit の case 衝突は FAIL（tech-debt #14。#13 と同じ検出・同じ直し方）" \
+scenario "B12(hook): .githooks/pre-commit の case 衝突は FAIL（tech-debt #14。#13 と同じ検出・同じ直し方）" \
   setup_managed_case_collision expect_managed_case_collision
 
 # B12(generated). no-silent-failures 最終レビュー指摘 S2: B12 の走査は ownership=seed|managed

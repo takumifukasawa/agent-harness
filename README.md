@@ -30,7 +30,15 @@ curl -fsSL https://raw.githubusercontent.com/takumifukasawa/agent-harness/main/b
 | `.harness/manifest.json`（版と、入れた source のコミット `source_commit`） | コミットする（lockfile） |
 | `docs/` の雛形、`.harness/checks.sh`（seed。プロジェクトの持ち物） | コミットする |
 | `AGENTS.md`、`CLAUDE.md`、`.claude/settings.json`、`.gitignore` | コミットする |
-| それ以外の配布物（CLI、スクリプト、スキル、役割ファイル、`.githooks/`、`.codex/hooks.json`） | **コミットしない**。`init` が `.gitignore` の管理ブロックに載せる。clone した先では `harness install` で入れる |
+| `.githooks/pre-commit` と `.githooks/post-checkout`（検査とセットアップの入口） | 実行ビット付きでコミットする |
+| それ以外の配布物（CLI、スクリプト、スキル、役割ファイル、`.codex/hooks.json`） | **コミットしない**。`init` が `.gitignore` の管理ブロックに載せる。clone した先では `harness install` で入れる |
+
+新規 clone では Git のローカル設定も別になるため、最初に固定版を `harness install` して `core.hooksPath` を有効にする。linked worktree は同じローカル設定を共有する。追跡済みフックは新しい worktree でも動き、検査ランナーが無ければコミットを止める。
+
+linked worktree の初回 checkout では、メイン worktree に CLI とローカルの取得元があれば `post-checkout` が固定版を導入する。取得元を利用できない環境では README の install 手順を使う。
+
+作成処理から明示的に行う場合は、その worktree をカレントディレクトリにして、導入済みのメイン worktree の CLI を `bash /path/to/main/.harness/bin/harness install` で呼べる。固定版の取得元は既存の解決順に従う。新しい端末では取得元へアクセスできることが必要。オフライン初回セットアップが必須なら、固定コミットを含む agent-harness の clone やバンドルを別途配布し、`HARNESS_SOURCE` に展開・復元した clone を指定する。端末固有の検査設定は各環境で用意する。
+
 
 配った物に何か混入していても、導入先の履歴に残るのは manifest のコミットハッシュだけで、次の `install` / `update` で消える。
 

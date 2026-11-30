@@ -3,6 +3,11 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [Unreleased]
+
+- `.githooks/pre-commit` と `.githooks/post-checkout` を追跡する。ローカルの取得元がある場合は linked worktree の初回 checkout で固定版を導入する。linked worktree で固定版の検査ランナーが未導入なら、コミットを中断してセットアップを案内する。
+- **プロジェクト側で必要な作業**: `harness update` で `.gitignore` を更新し、両フックを実行ビット付きでコミットする。カスタムフックは保持する。新規 clone では `harness install` で同梱ファイルとローカルの Git 設定を用意する。
+
 ## [1.12.0] - 2026-11-26
 
 導入先で `harness check` と pre-commit が遅い件（GitHub issue #3）。

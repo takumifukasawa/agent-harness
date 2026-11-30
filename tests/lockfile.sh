@@ -63,9 +63,9 @@ clone_base() { # <dir>  BASE を clone する（コミットされた物だけ�
 L1() {
   local tracked bad
   tracked="$(git -C "$BASE" ls-files)"
-  bad="$(printf '%s\n' "$tracked" | grep -vE '^(\.harness/manifest\.json|\.harness/checks\.sh|AGENTS\.md|CLAUDE\.md|\.claude/settings\.json|\.gitignore|\.gitattributes|docs/.*)$' || true)"
+  bad="$(printf '%s\n' "$tracked" | grep -vE '^(\.harness/manifest\.json|\.harness/checks\.sh|\.githooks/(pre-commit|post-checkout)|AGENTS\.md|CLAUDE\.md|\.claude/settings\.json|\.gitignore|\.gitattributes|docs/.*)$' || true)"
   [ -z "$bad" ] || errors+=("コミットされてはいけない物が入った: $(printf '%s ' $bad)")
-  for p in .harness/bin/harness .harness/scripts/check.sh .agents/skills/harness/SKILL.md .claude/agents/implementer.md .githooks/pre-commit .codex/hooks.json; do
+  for p in .harness/bin/harness .harness/scripts/check.sh .agents/skills/harness/SKILL.md .claude/agents/implementer.md .codex/hooks.json; do
     [ -f "$BASE/$p" ] || { errors+=("init が $p を配っていない"); continue; }
     git -C "$BASE" check-ignore -q "$p" || errors+=("$p が .gitignore に入っていない")
   done
@@ -100,6 +100,29 @@ L2() {
   (cd "$C" && bash .harness/bin/harness status) | grep -q 'missing=0' || errors+=("install 後に missing がある")
 }
 L2; ok_or_fail "L2: clone 直後の install で配布物が入り、manifest と git status は変わらない"
+
+# linked worktree inherits hooksPath. Its tracked hook must block even before install.
+L2_worktree() {
+  local C="$WORK/l2-worktree" wt="$WORK/l2-linked"
+  clone_base "$C"
+  git -C "$C" config core.hooksPath .githooks
+  git -C "$C" worktree add --detach "$wt" HEAD >/dev/null || { errors+=("worktree add failed"); return; }
+  [ -x "$wt/.githooks/pre-commit" ] || errors+=("tracked hook missing or not executable")
+  OUT="$(g -C "$wt" commit -q --allow-empty -m blocked 2>&1)"; CODE=$?
+  [ "$CODE" != 0 ] && printf '%s' "$OUT" | grep -q '検査ランナーが無い' ||
+    errors+=("worktree commit was not blocked with an install hint")
+  OUT="$(cd "$wt" && HARNESS_SOURCE="$SRC" bash "$SRC/bin/harness" install 2>&1)"; CODE=$?
+  [ "$CODE" = 0 ] || errors+=("worktree install failed")
+  [ "$(cat "$wt/.harness/installed")" = "$V1" ] || errors+=("worktree installed a different version")
+  printf '%s\n' 'old-version' > "$wt/.harness/installed"
+  OUT="$(g -C "$wt" commit -q --allow-empty -m wrong-version 2>&1)"; CODE=$?
+  [ "$CODE" != 0 ] && printf '%s' "$OUT" | grep -q '版が一致しません' ||
+    errors+=("worktree commit ran with the wrong installed version")
+  printf '%s\n' "$V1" > "$wt/.harness/installed"
+  OUT="$(g -C "$wt" commit -q --allow-empty -m allowed 2>&1)"; CODE=$?
+  [ "$CODE" = 0 ] || errors+=("worktree commit after install failed")
+}
+L2_worktree; ok_or_fail "L2: linked worktree blocks commits until the pinned version is installed"
 
 # ---------------------------------------------------------------- L3: source が進んでも固定した版が入る
 L3() {
@@ -288,11 +311,15 @@ L13; ok_or_fail "L13: install / update は .gitignore の管理ブロックを�
 
 # ---------------------------------------------------------------- L14: linked worktree は main worktree の source.local を借りる
 L14() {
-  local C="$WORK/l14" W="$WORK/l14-wt"
+  local C="$WORK/l14" W="$WORK/l14-wt" expected
   cp -a "$BASE" "$C"
   printf '%s\n' "$SRC" >"$C/.harness/source.local"
-  g -C "$C" worktree add -q "$W" -b l14 >/dev/null 2>&1 || { errors+=("worktree を作れない"); return; }
+  OUT="$(g -C "$C" worktree add -q "$W" -b l14 2>&1)" || { errors+=("worktree を作れない: $OUT"); return; }
   [ ! -f "$W/.harness/source.local" ] || errors+=("前提が崩れた: worktree に source.local がある")
+  # L5 advances BASE. Compare with the checked-out manifest, not its initial revision.
+  expected="$(awk -F '"' '/"source_commit"[[:space:]]*:/ { print $4; exit }' "$W/.harness/manifest.json")"
+  [ -n "$expected" ] && [ "$(cat "$W/.harness/installed" 2>/dev/null)" = "$expected" ] ||
+    errors+=("post-checkout で固定版を自動導入できていない: $OUT")
   OUT="$(cd "$W" && bash "$SRC/bin/harness" install 2>&1)" || errors+=("worktree で HARNESS_SOURCE なしの install が失敗した")
   printf '%s\n' "$OUT" | grep -q 'main worktree の .harness/source.local' || errors+=("由来に main worktree の source.local と出ない")
   [ -f "$W/.harness/bin/harness" ] || errors+=("worktree に CLI が入っていない")

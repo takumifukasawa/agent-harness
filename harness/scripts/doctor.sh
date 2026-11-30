@@ -697,19 +697,15 @@ if [ "$manifest_ok" = 1 ]; then
         case_existing="$CASE_COLLISION_HIT"
         if [ "$f_own" = "seed" ]; then
           seed_conflicts=$((seed_conflicts + 1))
-          report WARN "seed の配布先 $f_path が既存の $case_existing と case 違いで衝突している（$(case_collision_reason "$f_path" "$case_existing" seed)）" \
-            "$(case_collision_fix "$f_path" "$case_existing")"
         else
-          # managed / generated: apply_plan は同じ経路で扱うので、判定・重大度もここで揃える。
           managed_conflicts=$((managed_conflicts + 1))
-          if [ "$f_own" = "managed" ] && [ "$f_path" = ".githooks/pre-commit" ]; then
-            report FAIL "managed の配布先 $f_path が既存の $case_existing と case 違いで衝突している（$(case_collision_reason "$f_path" "$case_existing" managed)）" \
-              "$(case_collision_fix "$f_path" "$case_existing")"
-          else
-            report WARN "${f_own} の配布先 $f_path が既存の $case_existing と case 違いで衝突している（$(case_collision_reason "$f_path" "$case_existing" "$f_own")）" \
-              "$(case_collision_fix "$f_path" "$case_existing")"
-          fi
         fi
+        case "$f_path" in
+          .githooks/pre-commit|.githooks/post-checkout) level=FAIL ;;
+          *) level=WARN ;;
+        esac
+        report "$level" "${f_own} の配布先 $f_path が既存の $case_existing と case 違いで衝突している（$(case_collision_reason "$f_path" "$case_existing" "$f_own")）" \
+          "$(case_collision_fix "$f_path" "$case_existing")"
       done <<<"$mf_entries"
       [ "$seed_conflicts" -eq 0 ] && report OK "seed の配布先に大文字小文字違いの衝突は無い（この環境は case を区別しない）"
       [ "$managed_conflicts" -eq 0 ] && report OK "managed / generated の配布先に大文字小文字違いの衝突は無い（この環境は case を区別しない）"
