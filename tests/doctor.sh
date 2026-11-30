@@ -171,7 +171,10 @@ ensure_fixture() { # 使い捨てプロジェクトに harness init した雛形
     cd "$FIXTURE" &&
     git init -q . &&
     git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init &&
-    bash "$REPO/bin/harness" init --source "$REPO"
+    bash "$REPO/bin/harness" init --source "$REPO" &&
+    # 2.0.0 から .githooks/pre-commit は seed（コミットする）。導入先が init の後にコミットした形に寄せて
+    # index に載せる（載せないと全シナリオに B6 の「コミットされていない」WARN が混ざる）。
+    git add .githooks/pre-commit
   ) >"$SHARED/fixture-init.log" 2>&1 || { errors+=("setup: フィクスチャ構築（harness init）に失敗した。出力: $(tail -20 "$SHARED/fixture-init.log")"); return 1; }
   # init が 0 で終わっても、雛形が欠けていることがあった（2026-11-25、並列実行のときに AGENTS.md が無かった）。
   # 欠けたフィクスチャで全シナリオが巻き添えで落ちる前に、ここで init の出力ごと報告する。
@@ -626,6 +629,43 @@ expect_no_hookspath() {
 }
 scenario "B6: core.hooksPath が外れていれば WARN（直し方のコマンドで直る）" setup_no_hookspath expect_no_hookspath
 
+# B6（2.0.0。決定 0016）: .githooks/pre-commit は seed（コミットする）。コミットしていないと、git worktree add
+# で作った作業ツリーにはフックが無く（core.hooksPath は相対パス）、そこでのコミットは検査なしで通る。
+setup_hook_untracked() {
+  setup_init || return 1
+  git -C "$PROJ" rm -q --cached .githooks/pre-commit >/dev/null 2>&1 ||
+    { errors+=("setup: pre-commit を index から外せなかった"); return 1; }
+}
+expect_hook_untracked() {
+  run_doctor
+  expect_code 0
+  expect_out '^WARN .*git hooks: \.githooks/pre-commit がコミットされていない'
+  expect_out '→.*git add \.githooks/pre-commit'
+  expect_not_out '^OK .*git hooks'
+  # 直し方どおり index に載せると OK
+  git -C "$PROJ" add .githooks/pre-commit
+  run_doctor
+  expect_not_out '^WARN .*git hooks'
+  expect_out '^OK .*git hooks'
+}
+scenario "B6: seed の pre-commit がコミットされていなければ WARN（linked worktree で検査が飛ぶ）" \
+  setup_hook_untracked expect_hook_untracked
+
+# 1.x の manifest（pre-commit は managed＝gitignore が正しい形）では、追跡していなくても言わない。
+setup_hook_untracked_v1() {
+  setup_hook_untracked || return 1
+  sed_i 's#\("path":"\.githooks/pre-commit","src":"@pre-commit","ownership":"\)seed#\1managed#' "$PROJ/.harness/manifest.json"
+  grep -q '"path":".githooks/pre-commit","src":"@pre-commit","ownership":"managed"' "$PROJ/.harness/manifest.json" ||
+    { errors+=("setup: manifest の ownership を managed にできなかった"); return 1; }
+}
+expect_hook_untracked_v1() {
+  run_doctor
+  expect_not_out 'pre-commit がコミットされていない'
+  expect_out '^OK .*git hooks'
+}
+scenario "B6: 1.x の manifest（pre-commit が managed）なら、追跡していなくても WARN にしない" \
+  setup_hook_untracked_v1 expect_hook_untracked_v1
+
 # B6. プロジェクトルートが git リポジトリでなければ（.git が無い）、core.hooksPath はそもそも
 # 設定できない（git config core.hooksPath ... は fatal: not in a git directory で落ちる。
 # 実測済み）。「未設定」と混同せず、根本原因を先に告げる（決定 0003）。
@@ -640,7 +680,9 @@ expect_no_git_repo() {
   expect_out '^WARN .*git リポジトリではない'
   expect_out 'fatal: not in a git directory'
   expect_out 'git init'
-  apply_fix "git init . && git config core.hooksPath .githooks"
+  # 2.0.0 から直し方に git add .githooks/pre-commit も入る（入れないと B6 の「コミットされていない」WARN が残る）
+  expect_out 'git add \.githooks/pre-commit'
+  apply_fix "git init . && git config core.hooksPath .githooks && git add .githooks/pre-commit"
   run_doctor
   expect_code 0
   expect_not_out '^WARN .*git リポジトリではない'
@@ -714,9 +756,8 @@ scenario "B6: pre-commit に実行ビットが無ければ FAIL（決定 0007。
 # 重大度は FAIL（決定 0007。受け入れ条件 3(a)）。
 setup_hook_index_mode_644() {
   setup_init || return 1
-  # 1.0.0（lockfile 方式）から .githooks/pre-commit は .gitignore に入るので、追跡している形（1.0.0 より前の
-  # 導入先、または利用者が -f で足した）を -f で作る。index の mode を見る診断はその形のためにある。
-  ( cd "$PROJ" && git add -f .githooks/pre-commit && git update-index --chmod=-x .githooks/pre-commit ) >/dev/null 2>&1 ||
+  # 追跡対象になったフックを普通に stage し、index 上の実行ビットだけを落とす。
+  ( cd "$PROJ" && git add .githooks/pre-commit && git update-index --chmod=-x .githooks/pre-commit ) >/dev/null 2>&1 ||
     { errors+=("setup: index の mode を 100644 にできなかった"); return 1; }
 }
 expect_hook_index_mode_644() {
@@ -730,10 +771,8 @@ expect_hook_index_mode_644() {
   expect_code 0
   expect_out '^OK .*git hooks'
   expect_not_out '^FAIL .*pre-commit'
-  # B6（git hooks）の WARN が無いこと。追跡しているフックには B13 が「配布物がまだ git に追跡されている」
-  # WARN を出すが、それは lockfile 方式への移行の案内で、この B6 の検査対象ではない。
   expect_not_out '^WARN .*git hooks'
-  expect_out '^WARN .*配布物がまだ git に追跡されている'
+  expect_not_out '^WARN .*配布物がまだ git に追跡されている'
 }
 scenario "B6: pre-commit の index mode が 100644 なら FAIL（決定 0007。clone 先で実行ビットが付かない）" \
   setup_hook_index_mode_644 expect_hook_index_mode_644
@@ -781,6 +820,9 @@ setup_managed_case_collision() {
     mv "$PROJ/.harness/scripts/seed-case.sh.new" "$PROJ/.harness/scripts/seed-case.sh" ||
     { errors+=("setup: seed-case.sh の上書きに失敗した"); return 1; }
   rm -f "$PROJ/.githooks/pre-commit"
+  # フィクスチャは pre-commit を index に載せている（2.0.0 から seed）。既存の Pre-commit だけがある形にする
+  git -C "$PROJ" rm -q --cached .githooks/pre-commit >/dev/null 2>&1 ||
+    { errors+=("setup: pre-commit を index から外せなかった"); return 1; }
   cat >"$PROJ/.githooks/Pre-commit" <<'HOOK'
 #!/usr/bin/env bash
 echo "unrelated script, not the harness hook"
@@ -793,7 +835,7 @@ HOOK
 expect_managed_case_collision() {
   run_doctor
   expect_code 1
-  expect_out '^FAIL .*managed.*\.githooks/pre-commit.*既存の \.githooks/Pre-commit.*case 違いで衝突している'
+  expect_out '^FAIL .*seed.*\.githooks/pre-commit.*既存の \.githooks/Pre-commit.*case 違いで衝突している'
   expect_out 'git mv \.githooks/Pre-commit \.githooks/pre-commit'
   # #13（seed）と同じ語彙・同じ直し方であること（利用者から見て 2 つの別物にしない。B4）
   expect_out 'case 違いで衝突している'
@@ -803,7 +845,7 @@ expect_managed_case_collision() {
   expect_not_out '既存の \.githooks/Pre-commit と case 違いで衝突している'
   expect_out '^OK .*managed.*衝突は無い'
 }
-scenario "B12(managed): .githooks/pre-commit の case 衝突は FAIL（tech-debt #14。#13 と同じ検出・同じ直し方）" \
+scenario "B12(hook): .githooks/pre-commit の case 衝突は FAIL（tech-debt #14。#13 と同じ検出・同じ直し方）" \
   setup_managed_case_collision expect_managed_case_collision
 
 # B12(generated). no-silent-failures 最終レビュー指摘 S2: B12 の走査は ownership=seed|managed

@@ -62,7 +62,7 @@
 ├── <subdir>/AGENTS.md        # パス限定の規律（プロジェクトが置く）。隣に CLAUDE.md が自動生成される
 ├── .agents/skills/           # session-catchup / session-handoff / harness / harness-maintain
 ├── .claude/skills/, .claude/agents/   # Claude 用コピーと生成物
-├── .githooks/pre-commit      # 速い検査だけ回す
+├── .githooks/pre-commit      # 速い検査だけ回す入口（2.0.0 から seed＝コミットする。決定 0016）
 ├── .harness/                 # 配管: manifest, CLI 同梱コピー, checks.sh, scripts, state-template, state(gitignore)
 └── docs/                     # 事実の正本（system of record）
     ├── README.md             # 索引。まずここ。索引に無い doc は存在しないものとして扱う

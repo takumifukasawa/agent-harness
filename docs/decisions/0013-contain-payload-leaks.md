@@ -2,6 +2,7 @@
 
 - 日付: 2026-10-16
 - 状態: 採用（実装は [計画 payload-containment](../plans/active/payload-containment.md)）
+- 一部改訂: 2026-12-01（2.0.0）。`.githooks/pre-commit` だけはコミットする（[0016](0016-commit-the-pre-commit-entry.md)）
 - 改訂: 2026-10-16（同日、実装前）。禁止語リストをやめ、lockfile 方式に `install` と `source_commit` を足した。初版との違いは末尾の「改訂の経緯」
 
 ## 背景

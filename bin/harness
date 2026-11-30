@@ -341,7 +341,7 @@ manifest_entries() {
 # path ごとに sha256 / source_sha256 を引く」だけを、一時ファイル + awk の検索に置き換える
 # （決定 0006）。apply_plan の開始時に OLD_ENTRIES_FILE へ manifest_entries を書き出しておく。
 OLD_ENTRIES_FILE=""
-old_manifest_field() { # path field(4=sha256|5=source_sha256)
+old_manifest_field() { # path field(3=kind|4=sha256|5=source_sha256)
   [ -n "$OLD_ENTRIES_FILE" ] && [ -f "$OLD_ENTRIES_FILE" ] || return 0
   awk -F'\t' -v p="$1" -v f="$2" '$1==p{v=$f;found=1} END{if(found)print v}' "$OLD_ENTRIES_FILE"
 }
@@ -424,8 +424,10 @@ plan() {
     echo -e "adapters/codex/hooks.json\t.codex/hooks.json\tmanaged"
     echo -e "adapters/codex/deny.sh\t.harness/scripts/codex-deny.sh\tmanaged"
   ;; esac
-  # git hooks
-  echo -e "@pre-commit\t.githooks/pre-commit\tmanaged"
+  # git hooks。pre-commit は seed（コミットする）。core.hooksPath は相対パス（.githooks）なので、git worktree add
+  # で作った作業ツリーでは、その作業ツリーの .githooks が使われる。gitignore していると新しい作業ツリーにはフックが
+  # 無く、検査が黙って飛んでいた（2.0.0。決定 0016）。中身は数行の入口だけで、検査は managed の check.sh 側。
+  echo -e "@pre-commit\t.githooks/pre-commit\tseed"
 }
 
 # ペイロード側の内容をファイルに書き出す（src の種類ごとの生成を含む）
@@ -439,10 +441,23 @@ render_src() { # src dest_tmp
       # マーカーの版はペイロードの VERSION から埋める（手で合わせない）
       sed "s/<!-- harness:begin v=[^ ]* -->/<!-- harness:begin v=${HVER} -->/" "$PAYLOAD/$src" >"$tmp" ;;
     @pre-commit)
+      # seed なので harness update はこのファイルを書き換えない（2.0.0。決定 0016）。ここに判定を足すと、
+      # 配った後で直せなくなる。足したいものは check.sh（managed）に書く。
       cat >"$tmp" <<'EOF'
 #!/usr/bin/env bash
-# agent-harness managed: 速い検査だけを pre-commit で回す（有効化: git config core.hooksPath .githooks）
-exec bash "$(git rev-parse --show-toplevel)/.harness/scripts/check.sh" --fast
+# agent-harness の pre-commit の入口（コミットする。harness update は書き換えない）。
+# 速い検査（.harness/scripts/check.sh --fast）を回すだけ。検査ランナーはコミットしない配布物なので、
+# git worktree add で作った作業ツリーには harness install するまで無い。そのときは黙って通さずに止める。
+root="$(git rev-parse --show-toplevel)" || exit 1
+[ -f "$root/.harness/scripts/check.sh" ] && exec bash "$root/.harness/scripts/check.sh" --fast
+main="$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
+echo "agent-harness: この作業ツリーには検査ランナー（.harness/scripts/check.sh）が無いので、コミットを止めた。" >&2
+if [ -n "$main" ] && [ "$main" != "$root" ] && [ -f "$main/.harness/bin/harness" ]; then
+  echo "  直し方: cd \"$root\" && bash \"$main/.harness/bin/harness\" install" >&2
+else
+  echo "  直し方: harness install を回す（clone した直後と同じ。手順は agent-harness の README の「導入」）" >&2
+fi
+exit 1
 EOF
       ;;
     *) cp "$PAYLOAD/$src" "$tmp" ;;
@@ -655,7 +670,17 @@ apply_plan() { # agents mode(init|update)
           seed_existing="$(seed_case_collision "$ROOT" "$dest" "$seed_ci" 2>/dev/null)" || true
         fi
       fi
-      if [ -f "$abs" ]; then n_keep=$((n_keep + 1)); else
+      if [ "$dest" = ".githooks/pre-commit" ] && [ "$mode" = "update" ] && [ -f "$abs" ] &&
+        [ "$(old_manifest_field "$dest" 3)" = "managed" ] &&
+        [ "$(hash_of "$abs")" = "$(old_manifest_field "$dest" 4)" ]; then
+        # 2.0.0 より前は managed（gitignore）だった。手を入れていなければ入口に差し替え、コミットさせる。
+        # 手を入れていれば下の分岐でそのまま残す（seed はプロジェクトの資産。中身の判断はプロジェクトに任せる）。
+        cp "$tmp" "$abs"; n_up=$((n_up + 1)); info "  track $dest (2.0.0 から seed。コミットする)"
+      elif [ "$dest" = ".githooks/pre-commit" ] && [ "$mode" = "update" ] && [ -f "$abs" ] &&
+        [ "$(old_manifest_field "$dest" 3)" = "managed" ]; then
+        n_keep=$((n_keep + 1))
+        info "  keep  $dest (手を入れてあるので残した。2.0.0 から seed＝コミットする。中身を確かめてからコミットする)"
+      elif [ -f "$abs" ]; then n_keep=$((n_keep + 1)); else
         mkdir -p "$(dirname "$abs")"; cp "$tmp" "$abs"; n_seed=$((n_seed + 1)); info "  seed  $dest"
       fi
       if [ -n "$seed_existing" ]; then
@@ -872,7 +897,7 @@ cmd_init() {
   fi
   merge_claude_settings "$agents"
   echo
-  info "コミットするのは manifest・seed（docs/、.harness/checks.sh）・AGENTS.md・CLAUDE.md・.claude/settings.json・.gitignore。"
+  info "コミットするのは manifest・seed（docs/、.harness/checks.sh、.githooks/pre-commit）・AGENTS.md・CLAUDE.md・.claude/settings.json・.gitignore。"
   info "     それ以外の配布物は .gitignore 済み。clone した先では harness install で入れる（lockfile 方式）。"
   info "次: docs/spec/ に何を作るかを書き、.harness/checks.sh に検査を登録する。セッション開始は session-catchup。"
   info "     導入直後の環境確認は harness doctor。"

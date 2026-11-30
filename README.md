@@ -30,7 +30,13 @@ curl -fsSL https://raw.githubusercontent.com/takumifukasawa/agent-harness/main/b
 | `.harness/manifest.json`（版と、入れた source のコミット `source_commit`） | コミットする（lockfile） |
 | `docs/` の雛形、`.harness/checks.sh`（seed。プロジェクトの持ち物） | コミットする |
 | `AGENTS.md`、`CLAUDE.md`、`.claude/settings.json`、`.gitignore` | コミットする |
-| それ以外の配布物（CLI、スクリプト、スキル、役割ファイル、`.githooks/`、`.codex/hooks.json`） | **コミットしない**。`init` が `.gitignore` の管理ブロックに載せる。clone した先では `harness install` で入れる |
+| `.githooks/pre-commit`（検査の入口。数行で、`check.sh --fast` に渡すだけ。2.0.0 から） | 実行ビット付きでコミットする。`update` は書き換えない |
+| それ以外の配布物（CLI、スクリプト、スキル、役割ファイル、`.codex/hooks.json`） | **コミットしない**。`init` が `.gitignore` の管理ブロックに載せる。clone した先では `harness install` で入れる |
+
+`.githooks/pre-commit` だけコミットするのは、`git worktree add` で作った作業ツリーでも検査を飛ばさないため（[決定 0016](docs/decisions/0016-commit-the-pre-commit-entry.md)）。`core.hooksPath`（`.githooks`）は相対パスで、設定は作業ツリー間で共有されるので、新しい作業ツリーではその作業ツリーの `.githooks` が使われる。そこで検査ランナーがまだ無ければ（install 前）、フックは黙って通さずにコミットを止め、そのまま回せる直し方（`cd <作業ツリー> && bash <main の作業ツリー>/.harness/bin/harness install`）を出す。
+
+- clone した直後は `core.hooksPath` がまだ設定されていない（ローカルの設定なので clone では来ない）。最初に `harness install` を回す。
+- 2.0.0 より前のコミット（フックがコミットされていない）を checkout した作業ツリーでは、相変わらずフックが無く検査は飛ぶ。古い分岐点から作業ツリーを作るときは、先に main を取り込む。
 
 配った物に何か混入していても、導入先の履歴に残るのは manifest のコミットハッシュだけで、次の `install` / `update` で消える。
 

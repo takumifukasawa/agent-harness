@@ -3,6 +3,20 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.0.0] - 2026-12-01
+
+- **変更（major）: `.githooks/pre-commit` をコミットするファイル（seed）にした**（[決定 0016](docs/decisions/0016-commit-the-pre-commit-entry.md)。決定 0013 の一部改訂）。`core.hooksPath`（`.githooks`）は相対パスなので、`git worktree add` で作った作業ツリーではその作業ツリーの `.githooks` が使われる。1.x はフックを gitignore していたので、新しい作業ツリーにはフックが無く、**そこでのコミットは検査なしで黙って通っていた**（`task-orchestrate` で実装役を worktree で並列に回すときに起きる）。
+  - 中身は数行の入口だけ: `.harness/scripts/check.sh` があれば `--fast` で回し、無ければ（install 前の作業ツリー）コミットを止めて、そのままコピペで回せる直し方（`cd <作業ツリー> && bash <main の作業ツリー>/.harness/bin/harness install`）を出す。版は比べない。
+  - seed なので、以後の `update` は入口を書き換えない。1.x からの `update` は、手を入れていない pre-commit を入口に差し替えて `.gitignore` の管理ブロックから外す（`track .githooks/pre-commit`）。手を入れたものは残す（`keep`）。
+  - `doctor` の B6: manifest で seed なのに `.githooks/pre-commit` がコミットされていなければ WARN。
+  - 2.0.0 より前のコミットを checkout した作業ツリーにはフックが無いので、相変わらず検査は飛ぶ（README に記載）。
+- 回帰: `tests/lockfile.sh` に L2w（作業ツリーでは install までコミットを止め、直し方のコマンドで直る）・L16（1.x からの update。手を入れたフックは残す）・L17（git でない source から導入してもコミットが止まらない）。`tests/doctor.sh` に B6 の 2 シナリオ（コミットしていなければ WARN、1.x の manifest では言わない）。
+- **プロジェクト側で必要な作業**（各プロジェクトで 1 回）:
+  1. `bash .harness/bin/harness update`。`track .githooks/pre-commit` と出たら入口に差し替わっている。`keep  .githooks/pre-commit` と出たら手を入れたフックが残っているので、中身を確かめる（入口と同じく「検査ランナーが無ければ止める」になっているか）。
+  2. `git add .githooks/pre-commit .gitignore .harness/manifest.json`（とほかの update の差分）をコミットする。Windows（`core.filemode=false`）では、コミットの前に `git update-index --add --chmod=+x .githooks/pre-commit` で実行ビットを付ける。
+  3. 他の clone は pull の後に `harness install`（版がずれたことは今までどおり案内される）。
+  4. 作業ツリーを使っているなら、2.0.0 より前の分岐点のブランチには main を取り込む。
+
 ## [1.13.0] - 2026-11-30
 
 - 追加: **`doctor` が、追跡中のファイルに残っている claude.ai のリンク（セッション・Artifact・チャット・共有）を WARN で挙げる**（B15）。push の関門は push していないコミットのメッセージと追加行しか見ないので、ルール（1.5.0）より前にコミット・push したリンクは今のファイルに残り続け、何も言われなかった（導入先のプロジェクトで、docs やコードのコメントに残っていた）。`git grep` で追跡中のファイルの作業ツリーの中身を見て、`パス:行数` を 10 件まで・合計の行数とファイル数を出す。追跡していないファイルは見ない。push は止めない（FAIL にしない。`harness check` の `doctor: FAIL 0` も落ちない）。直し方は「ファイルからリンクを外して新しいコミットにする。push 済みの履歴は書き換えない」。git のリポジトリでなければ飛ばす。
