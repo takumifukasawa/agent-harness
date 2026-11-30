@@ -48,6 +48,7 @@ unpushed_tips() { # <リポジトリ>
 # claude.ai のセッション・artifact・チャット・共有のリンク（1.5.0）。公開されうる履歴に ID が残る。
 # Remote Control のセッションの URL（Claude-Session: の行）や、Artifact の公開先の URL がコミットに乗りうる。
 # {id} のような置き場の書き方は拾わない（ID の文字が続くものだけ）。
+# 同じ正規表現を harness/scripts/doctor.sh（B15。追跡中のファイルに残ったリンク）も持つ。片方を直したら両方を直す（tests/doctor.sh の B15 が揃っているかを見る）。
 CLAUDE_LINK_RE='claude\.ai/(code/)?(session_[A-Za-z0-9]+|artifact/[A-Za-z0-9_-]+|chat/[A-Za-z0-9_-]+|share/[A-Za-z0-9_-]+)'
 
 # 未 push の範囲のコミットメッセージと、差分の追加行にある claude.ai のリンク（1 行 1 件:「<短い hash> <どこ>: <リンク>」）

@@ -643,6 +643,36 @@ if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   fi
 fi
 
+# ---------------------------------------------------------------- B15. 追跡中のファイルに claude.ai のリンクが残っていない（1.13.0）
+# 共通ルール: コミットするファイルに claude.ai のリンク（セッション・Artifact など）を入れない。push の関門
+# （Claude アダプタの push-gate.sh）は push していないコミットしか見ないので、ルールより前にコミット・push した
+# リンクは今のファイルに残り続け、何も言われなかった（導入先のプロジェクトで docs やコードのコメントに残っていた）。
+# push は止めない（WARN）。push 済みの履歴は書き換えず、今のファイルから外す新しいコミットで直す。
+# 見るのは追跡中のファイルの作業ツリーの中身だけ（追跡していないファイルはコミットされないので見ない）。
+# 正規表現は harness/adapters/claude/push-gate.sh の CLAUDE_LINK_RE と同じ。片方を直したら両方を直す
+# （揃っていることは tests/doctor.sh の B15 が見る）。{id} のような置き場の書き方は拾わない。
+CLAUDE_LINK_RE='claude\.ai/(code/)?(session_[A-Za-z0-9]+|artifact/[A-Za-z0-9_-]+|chat/[A-Za-z0-9_-]+|share/[A-Za-z0-9_-]+)'
+if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  link_find="git grep -n -E '${CLAUDE_LINK_RE}'"
+  # git grep の終了コード: 0 = 見つかった、1 = 無い、それ以外 = 失敗。-c は「パス:行数」を 1 ファイル 1 行で出す
+  link_counts="$(cd "$ROOT" && git -c core.quotePath=false grep -I -c -E "$CLAUDE_LINK_RE" -- . 2>/dev/null)"
+  link_rc=$?
+  if [ "$link_rc" = 1 ]; then
+    report OK "追跡中のファイルに claude.ai のリンクは無い"
+  elif [ "$link_rc" = 0 ] && [ -n "$link_counts" ]; then
+    link_label="$(printf '%s\n' "$link_counts" | awk -F: '
+      NF > 1 { t += $NF; f++; if (f <= 10) l = l (f > 1 ? ", " : "") $0 }
+      END { printf "追跡中のファイルに claude.ai のリンクが %d 行（%d ファイル）ある: %s", t, f, l
+            if (f > 10) printf "、ほか %d ファイル", f - 10
+            printf "（push の関門は push していないコミットしか見ないので、前からあるリンクは止まらない）" }')"
+    report WARN "$link_label" \
+      "ファイルからリンクを消すか、リンクでない書き方（例:「Artifact で共有した」）に置き換えて、新しいコミットにする。push 済みの履歴は書き換えない（過去のコミットには残るが、今のファイルからは消える）。行の一覧: ${link_find}"
+  else
+    report WARN "追跡中のファイルの claude.ai のリンクを確認できなかった（git grep が失敗した）" \
+      "${link_find} を手で回し、出たエラーを直す"
+  fi
+fi
+
 # ---------------------------------------------------------------- B12. 配布先の case 衝突（tech-debt #13 / #14）
 # case を区別しないファイルシステム（macOS / Windows）では、harness の配布先パスと大文字小文字
 # 違いの既存ファイルが同じもの扱いになる。seed は apply_plan がそれを「既にある」として雛形を

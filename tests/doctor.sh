@@ -1198,6 +1198,89 @@ expect_no_bare_bin_harness_path() {
 }
 scenario "回帰: doctor.sh の直し方に「bash bin/harness」(存在しないパス) が残っていない" setup_repo_source expect_no_bare_bin_harness_path
 
+# B15（1.13.0）: 追跡中のファイルに残っている claude.ai のリンク。push の関門は push していないコミット
+# しか見ないので、ルールより前にコミット・push したリンクは誰にも言われずに残っていた（導入先のプロジェクト）。
+# このファイル自体にリンクの文字列を書かない（このリポジトリの doctor と push の関門で引っかかるので、組み立てる）。
+LINK_HOST="claude.ai"
+commit_all() { # <メッセージ>。フィクスチャの pre-commit（harness check）は回さない
+  git -C "$PROJ" add -A && git -C "$PROJ" -c user.email=t@t -c user.name=t commit -q --no-verify -m "$1"
+}
+setup_tracked_claude_links() {
+  setup_init || return 1
+  mkdir -p "$PROJ/docs/notes" "$PROJ/src" || return 1
+  { echo "# notes"
+    echo "result: https://$LINK_HOST/code/artifact/AbC-123_x"
+    echo "see https://$LINK_HOST/artifact/Zz9"
+    echo "placeholder: $LINK_HOST/artifact/{id}"   # 置き場の書き方は拾わない
+  } >"$PROJ/docs/notes/a.md"
+  printf '// from https://%s/share/q1w2e3\nexport const x = 1\n' "$LINK_HOST" >"$PROJ/src/x.ts"
+  commit_all "docs: add notes" || return 1
+  # 追跡していないファイルは見ない（コミットされていないので履歴に残らない）
+  printf 'https://%s/chat/untracked1\n' "$LINK_HOST" >"$PROJ/scratch.txt"
+}
+expect_tracked_claude_links() {
+  run_doctor
+  expect_code 0
+  expect_out '^WARN .*claude\.ai のリンクが 3 行'
+  expect_out 'docs/notes/a\.md:2'
+  expect_out 'src/x\.ts:1'
+  expect_not_out 'scratch\.txt'
+  expect_out '^WARN .*claude\.ai のリンク.*→.*新しいコミット'
+  expect_out '^WARN .*claude\.ai のリンク.*→.*書き換えない'
+  # 直し方どおり: ファイルからリンクを外して新しいコミットにする
+  sed_i '/artifact\/[A-Za-z0-9]/d' "$PROJ/docs/notes/a.md"
+  sed_i '/share\//d' "$PROJ/src/x.ts"
+  # scratch.txt（追跡していない）は入れない
+  git -C "$PROJ" -c user.email=t@t -c user.name=t commit -q --no-verify -am "docs: remove links" ||
+    errors+=("リンクを外すコミットに失敗した")
+  run_doctor
+  expect_code 0
+  expect_not_out '^WARN .*claude\.ai のリンク'
+  expect_out '^OK .*claude\.ai のリンク'
+}
+scenario "B15: 追跡中のファイルに claude.ai のリンクがあれば WARN（外して新しいコミットにすると消える）" \
+  setup_tracked_claude_links expect_tracked_claude_links
+
+setup_many_tracked_claude_links() {
+  setup_init || return 1
+  mkdir -p "$PROJ/docs/many" || return 1
+  local i
+  for i in 01 02 03 04 05 06 07 08 09 10 11 12; do
+    printf 'https://%s/code/session_0%s\n' "$LINK_HOST" "$i" >"$PROJ/docs/many/f$i.md"
+  done
+  commit_all "docs: many" || return 1
+}
+expect_many_tracked_claude_links() {
+  run_doctor
+  expect_code 0
+  expect_out '^WARN .*claude\.ai のリンクが 12 行（12 ファイル）'
+  expect_out 'docs/many/f10\.md:1'
+  expect_not_out 'docs/many/f11\.md'
+  expect_out 'ほか 2 ファイル'
+}
+scenario "B15: リンクのあるファイルが 10 を超えたら 10 件だけ挙げ、残りの数を言う" \
+  setup_many_tracked_claude_links expect_many_tracked_claude_links
+
+# B15 の正規表現は push の関門（harness/adapters/claude/push-gate.sh）の CLAUDE_LINK_RE と同じでなければならない
+# （片方だけ直すと、push は止めるが doctor は黙る、またはその逆になる）。配布物そのもの（push-gate.sh など。
+# 1.0.0 より前に導入したプロジェクトでは追跡されている）が正規表現の定義でリンクと誤検知されないことも見る。
+expect_claude_link_re_in_sync() {
+  CODE=0
+  local a b re hits
+  a="$(grep -m1 "^CLAUDE_LINK_RE=" "$REPO/harness/scripts/doctor.sh")"
+  b="$(grep -m1 "^CLAUDE_LINK_RE=" "$REPO/harness/adapters/claude/push-gate.sh")"
+  OUT="doctor:    $a
+push-gate: $b"
+  [ -n "$a" ] || errors+=("harness/scripts/doctor.sh に CLAUDE_LINK_RE= の行が無い")
+  [ "$a" = "$b" ] || errors+=("CLAUDE_LINK_RE が doctor.sh と push-gate.sh で違う（両方を揃える）")
+  re="$(sed -n "s/^CLAUDE_LINK_RE='\(.*\)'\$/\1/p" "$REPO/harness/adapters/claude/push-gate.sh" | head -1)"
+  [ -n "$re" ] || { errors+=("push-gate.sh から CLAUDE_LINK_RE を読み出せなかった"); return 0; }
+  hits="$(cd "$REPO" && git grep --no-index -I -l -E "$re" -- harness bin 2>/dev/null || true)"
+  [ -z "$hits" ] || errors+=("配布物が claude.ai のリンクとして検出される（導入先の doctor が WARN を出す）: $hits")
+}
+scenario "B15: doctor と push の関門の CLAUDE_LINK_RE が同じで、配布物自体はリンクと検出されない" \
+  setup_repo_source expect_claude_link_re_in_sync
+
 # 回帰（最終レビュー medium 指摘）: manifest 由来のパス（空白・シェルメタ文字を含みうる外部入力）が、
 # 直し方（→ の右側。コピペ実行を想定する箇所）にクオートなしでそのまま埋め込まれると、コピペ実行で
 # 壊れる／危険になる（過去の実例: CRLF の直し方にあった `git checkout -- $f_path`）。T14 で CRLF の
