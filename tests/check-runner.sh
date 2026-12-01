@@ -281,8 +281,8 @@ runv
   && ok "C48: 版が違えば冒頭と最後に 1 行ずつ直し方を出し、検査の結果は変えない" || ng "C48"
 rm "$V/.harness/installed"
 runv
-{ [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q '入っている版（不明）が manifest の固定'; } \
-  && ok "C49: .harness/installed が無ければ版は不明として言う" || ng "C49"
+{ [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q '入っている版（不明）が manifest の固定' && ! printf '%s' "$OUT" | grep -q 'No such file'; } \
+  && ok "C49: .harness/installed が無ければ版は不明として言う（読めないエラーは出さない）" || ng "C49"
 runv --since nosuchref
 { [ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q 'ref（nosuchref）がコミットとして解決できない' \
   && printf '%s' "$OUT" | grep -q '  harness: この作業ツリーに入っている版'; } \
@@ -301,6 +301,24 @@ rm -f "$A/rel.out"; OUT="$(cd "$A" && HARNESS_BASE_BRANCH=trunk bash "$RUNNER" -
   && printf '%s\n' "$OUT" | grep -qE '^    [0-9a-f]{7,} task2 again$' && printf '%s\n' "$OUT" | grep -qE '^    [0-9a-f]{7,} task2$' \
   && printf '%s' "$OUT" | grep -q -- '今のタスクの直前のコミットを --since <ref> で渡す'; } \
   && ok "C52: 範囲にコミットが 2 件以上あれば、件名を並べ、今のタスクだけを見る --since <ref> を勧める" || ng "C52"
+
+# ---- C53〜C54: 既定ブランチの上流が共通の履歴を持たない（2.3.1。issue #11）----
+U="$WORK/u"; mkdir -p "$U/.harness" "$U/src" && git init -q -b main "$U"
+printf '%s\n' 'check on "src/" related "bash rel.sh" "unit" "bash full.sh"' >"$U/.harness/checks.sh"
+printf '%s\n' 'printf "%s\n" "$@" >rel.out' >"$U/rel.sh"; printf '%s\n' 'echo full >full.out' >"$U/full.sh"
+printf '%s\n' 'rel.out' 'full.out' >"$U/.gitignore"
+echo a >"$U/src/a.ts"; g -C "$U" add -A && g -C "$U" commit -q -m base
+g -C "$U" switch -q --orphan other; g -C "$U" rm -rq --cached . ; g -C "$U" commit -q --allow-empty -m "unrelated root"
+g -C "$U" remote add origin "$WORK/nowhere.git"; g -C "$U" update-ref refs/remotes/origin/main HEAD; g -C "$U" switch -q -f main; g -C "$U" branch -q -D other
+g -C "$U" config branch.main.remote origin; g -C "$U" config branch.main.merge refs/heads/main
+echo b >>"$U/src/a.ts"
+rm -f "$U/rel.out"; OUT="$(cd "$U" && bash "$RUNNER" --since auto 2>&1)"; RC=$?
+{ [ "$RC" -eq 0 ] && [ "$(cat "$U/rel.out" 2>/dev/null)" = "src/a.ts" ] && printf '%s' "$OUT" | grep -q 'HEAD（上流と共通の履歴が無い）'; } \
+  && ok "C53: 既定ブランチの上流と共通の履歴が無ければ、止めずに HEAD を起点にしてコミットしていない変更を渡す" || ng "C53"
+g -C "$U" switch -q -c task; g -C "$U" branch -q -D main; g -C "$U" update-ref -d refs/heads/main 2>/dev/null
+rm -f "$U/rel.out"; OUT="$(cd "$U" && HARNESS_BASE_BRANCH=main bash "$RUNNER" --since auto 2>&1)"; RC=$?
+{ [ "$RC" -eq 2 ] && [ ! -f "$U/rel.out" ] && printf '%s' "$OUT" | grep -q '共通の履歴が無い'; } \
+  && ok "C54: 既定ブランチの外で既定ブランチと共通の履歴が無ければ、今までどおり exit 2（タスクのコミットを黙って外さない）" || ng "C54"
 
 echo
 echo "tests/check-runner.sh: pass=$passed fail=$failed"

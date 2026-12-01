@@ -615,7 +615,7 @@ else
     report WARN ".gitignore に配布物の管理ブロックが無い（配布物がコミットされうる）" \
       "bash .harness/bin/harness install（または update）で足す"
   fi
-  inst_here="$(tr -d '\r\n' <"$ROOT/.harness/installed" 2>/dev/null || true)"
+  inst_here="$(tr -d '\r\n' 2>/dev/null <"$ROOT/.harness/installed" || true)"
   if [ "$inst_here" = "$mf_commit" ]; then
     report OK "この作業ツリーの版は manifest の固定（source_commit=${mf_commit}）と一致する"
   else
