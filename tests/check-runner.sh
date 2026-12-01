@@ -264,6 +264,30 @@ rm -f "$A/rel.out"; OUT="$(cd "$A" && HARNESS_BASE_BRANCH=trunk bash "$RUNNER" -
 { [ "$RC" -eq 0 ] && [ "$(cat "$A/rel.out" 2>/dev/null)" = "src/t.ts" ]; } \
   && ok "C46: ローカルと origin の既定ブランチのうち、分かれた点の新しい方を起点にする（古いローカルの分だけ範囲を広げない）" || ng "C46"
 
+# ---- C47〜C50: 入っている版が manifest の固定と違えば言う（2.2.0。issue #8）----
+V="$WORK/v"; mkdir -p "$V/.harness" && git init -q "$V"
+printf '%s\n' 'check "ok" "true"' >"$V/.harness/checks.sh"
+printf '%s\n' '{' '  "harness_version": "2.2.0",' '  "source_commit": "1111111111111111111111111111111111111111",' '  "files": []' '}' >"$V/.harness/manifest.json"
+runv() { OUT="$(cd "$V" && bash "$RUNNER" "$@" 2>&1)"; RC=$?; }
+echo 1111111111111111111111111111111111111111 >"$V/.harness/installed"
+runv
+{ [ "$RC" -eq 0 ] && ! printf '%s' "$OUT" | grep -q 'manifest の固定'; } \
+  && ok "C47: 入っている版が manifest の固定と同じなら何も言わない" || ng "C47"
+echo 0000000000000000000000000000000000000000 >"$V/.harness/installed"
+runv
+{ [ "$RC" -eq 0 ] && [ "$(printf '%s' "$OUT" | grep -c '（0000000000000000000000000000000000000000）が manifest の固定（1111111111111111111111111111111111111111）と違う')" -eq 2 ] \
+  && printf '%s\n' "$OUT" | head -1 | grep -q '直し方: bash .harness/bin/harness install' \
+  && printf '%s\n' "$OUT" | tail -1 | grep -q '直し方: bash .harness/bin/harness install'; } \
+  && ok "C48: 版が違えば冒頭と最後に 1 行ずつ直し方を出し、検査の結果は変えない" || ng "C48"
+rm "$V/.harness/installed"
+runv
+{ [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q '入っている版（不明）が manifest の固定'; } \
+  && ok "C49: .harness/installed が無ければ版は不明として言う" || ng "C49"
+runv --since nosuchref
+{ [ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q 'ref（nosuchref）がコミットとして解決できない' \
+  && printf '%s' "$OUT" | grep -q '  harness: この作業ツリーに入っている版'; } \
+  && ok "C50: --since の ref が解決できないエラーにも版のずれを添える（古い版が知らない引数を ref と読んだときの手がかり）" || ng "C50"
+
 echo
 echo "tests/check-runner.sh: pass=$passed fail=$failed"
 [ "$failed" = 0 ] || { printf '  failed: %s\n' "${failed_names[@]}"; exit 1; }
