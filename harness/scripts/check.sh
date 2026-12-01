@@ -204,6 +204,20 @@ if [ -n "$SINCE" ]; then
   [ -n "$(git -C "$ROOT" diff --no-renames --name-only --diff-filter=D "$SINCE" -- 2>/dev/null | head -1)" ] && DELETED=1
   CHANGED_MODE=1
   if printf '%s\n' "$CHANGED" | grep -qxF '.harness/checks.sh'; then CHANGED_MODE=0; fi   # 検査の登録が変われば全部
+  if [ -n "$SINCE_NOTE" ]; then
+    # --since auto: 長い検査の前に、求めた範囲を言う。ブランチに前のタスクのコミットが載っていると、
+    # その分まで「関係あり」になって重い検査が回る（終わってからの要約では遅い）。
+    since_commits="$(git -C "$ROOT" rev-list --count "${SINCE}..HEAD" 2>/dev/null || echo 0)"
+    since_files="$(printf '%s' "$CHANGED" | awk 'NF' | wc -l | tr -d ' ')"
+    echo "harness check: --since auto の範囲は $(printf '%.12s' "$SINCE")（${SINCE_NOTE}）から。コミット ${since_commits} 件とコミットしていない変更、変わったファイル ${since_files} 件。"
+    if [ "$since_commits" -gt 1 ]; then
+      # 件名を見せて、前のタスクのコミットかどうかをエージェントが見分けられるようにする（起点を控えていない
+      # セッションでも、この一覧から今のタスクの直前のコミットを選べる）。
+      echo "  この範囲のコミット（新しい順。多ければ先頭の 5 件）:"
+      git -C "$ROOT" log --format='    %h %s' -n 5 "${SINCE}..HEAD" 2>/dev/null
+      echo "  前のタスクのコミットが混ざっていれば、その分の検査も回る。今のタスクだけを見るなら、今のタスクの直前のコミットを --since <ref> で渡す（始めに git rev-parse HEAD を控えていればそれ）。"
+    fi
+  fi
 elif [ "$FULL" = 0 ] && [ "$FAST" = 0 ] && [ -z "$ONLY" ]; then
   if git -C "$ROOT" rev-parse -q --verify HEAD >/dev/null 2>&1 && [ -n "$(git -C "$ROOT" remote 2>/dev/null)" ]; then
     CHANGED="$( { git -C "$ROOT" -c core.quotePath=false log --format= --name-only HEAD --not --remotes 2>/dev/null
