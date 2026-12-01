@@ -62,6 +62,18 @@ fi
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 CHECKS="$ROOT/.harness/checks.sh"
 
+# この作業ツリーに入っている版（.harness/installed）が manifest の固定（source_commit）と違うと、AGENTS.md の
+# ルールと検査ランナーの版が食い違う（長く使う worktree のブランチが新しい版へ進んだ後など。issue #8）。
+# エージェントが最初に読む check の冒頭と要約の最後に 1 行出す。検査の結果は変えない（版のずれで止めると、
+# pull や古いブランチへの切り替えの後にも止まる。決定 0016）。
+STALE_MSG=""
+stale_pin="$(sed -n 's/^  "source_commit": *"\(.*\)",\{0,1\}$/\1/p' "$ROOT/.harness/manifest.json" 2>/dev/null | head -1)"
+stale_here="$(tr -d '\r\n' <"$ROOT/.harness/installed" 2>/dev/null || true)"
+if [ -n "$stale_pin" ] && [ "$stale_here" != "$stale_pin" ]; then
+  STALE_MSG="harness: この作業ツリーに入っている版（${stale_here:-不明}）が manifest の固定（${stale_pin}）と違う。AGENTS.md のルールと検査ランナーが食い違いうる。直し方: bash .harness/bin/harness install"
+  echo "$STALE_MSG"
+fi
+
 if [ ! -f "$CHECKS" ]; then
   echo "harness check: $CHECKS が無い。harness init で seed されるはずのファイル。" >&2
   echo "  直し方: agent-harness の harness/checks.seed.sh を .harness/checks.sh にコピーし、検査を登録する。" >&2
@@ -183,7 +195,9 @@ if [ -n "$SINCE" ]; then
   # --since: <ref> から作業ツリーまで（その間のコミット + コミットしていない変更）+ 追跡していない新しいファイル。
   # remote が無くても使える。ref が解決できなければ止める（黙って全部や何も無しにしない）。
   git -C "$ROOT" rev-parse -q --verify "${SINCE}^{commit}" >/dev/null 2>&1 ||
-    { echo "harness check: --since の ref（${SINCE}）がコミットとして解決できない。タスクを始めたときの git rev-parse HEAD を渡す" >&2; exit 2; }
+    { echo "harness check: --since の ref（${SINCE}）がコミットとして解決できない。タスクを始めたときの git rev-parse HEAD を渡す" >&2
+      [ -n "$STALE_MSG" ] && echo "  $STALE_MSG" >&2
+      exit 2; }
   CHANGED="$( { git -C "$ROOT" -c core.quotePath=false diff --no-renames --name-only "$SINCE" -- 2>/dev/null
                 git -C "$ROOT" -c core.quotePath=false ls-files --others --exclude-standard 2>/dev/null
               } | awk 'NF && !s[$0]++')"
@@ -391,6 +405,7 @@ if [ "$FAST" = 0 ] && [ "$product" -eq 0 ] && [ "$unaffected" -eq 0 ]; then
   echo "    テスト・lint・型検査など「緑なら完了」と言えるコマンドを .harness/checks.sh に"
   echo "    check \"<表示名>\" \"<コマンド>\" の形で登録する（例は同ファイル冒頭のコメント）。"
 fi
+[ -n "$STALE_MSG" ] && echo "  $STALE_MSG"
 if [ "$fail" -gt 0 ]; then
   printf '  failed: %s\n' "${failed_names[@]}"
   echo "  失敗した検査の出力を読み、修復手順があればそれに従う。無ければ直した後に検査側へ手順を足す。"

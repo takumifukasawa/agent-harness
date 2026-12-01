@@ -3,6 +3,14 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.2.0] - 2026-12-01
+
+- 追加: **`harness check` が、作業ツリーに入っている版（`.harness/installed`）と manifest の固定（`source_commit`）の食い違いを言う**（[決定 0016 の追補](docs/decisions/0016-commit-the-pre-commit-entry.md)。issue #8）。長く使う worktree のブランチが新しい版へ進むと（main の取り込みや早送り）、`AGENTS.md` の管理ブロックと manifest は新しい版になるのに、gitignore した配布物は古いまま残る。たとえば 2.1.0 のルールどおり `--since auto` を渡すと、2.0.0 の `check.sh` は `auto` を ref と読んで止まる。冒頭と要約の最後に 1 行ずつ、直し方（`bash .harness/bin/harness install`）を出す。`--since` の ref が解決できないエラーにも添える。検査の結果（exit コード）は変えない。`doctor` の WARN と SessionStart の 1 行は前からある。
+- 回帰: `tests/check-runner.sh` の C47〜C50。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（コミットに出るのは `.harness/manifest.json` と `AGENTS.md` の管理ブロック）。
+  2. **この版の表示は、2.2.0 以降のコピーが入った作業ツリーでしか出ない**（古いコピーは自分では言えない）。worktree を何本も使っているなら、update をコミットした後に各 worktree で一度ずつ install する。例: `main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"; git worktree list --porcelain | sed -n 's/^worktree //p' | while read -r w; do (cd "$w" && bash "$main/.harness/bin/harness" install); done`（各 worktree のブランチが固定している版が入る）。
+
 ## [2.1.0] - 2026-12-01
 
 - 追加: **`harness check --since auto`**（[決定 0015 の追補](docs/decisions/0015-revisit-check-speed.md)）。差分の起点をハーネスが求める。既定ブランチ以外のブランチ（と切り離した HEAD）では既定ブランチから分かれた点、既定ブランチの上では上流との分かれた点（上流が無ければ HEAD、つまりコミットしていない変更だけ）。既定ブランチは `origin/HEAD` → `main` → `master` の順に探し、`HARNESS_BASE_BRANCH` で上書きできる。既定ブランチのローカルと `origin/` の両方があれば、分かれた点の新しい方を使う（ローカルの既定ブランチが古くても、他の人のコミットを差分に入れない）。要約の行に、どの起点を使ったか（`--since auto: main から分かれた点` など）を出す。起点が求められなければ exit 2 で止まる。既定ブランチの外で既定ブランチが分からない（見つからない）ときも、HEAD に倒してタスクのコミットを黙って外すことはせず exit 2 で止まる。
