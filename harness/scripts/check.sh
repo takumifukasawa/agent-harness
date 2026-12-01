@@ -19,7 +19,7 @@
 #            フルの検査の記録は残さない（完了の判定の最後と push の前は --full）。
 #   --since auto: 起点を自分で求める（2.1.0）。既定ブランチ以外のブランチ（と切り離した HEAD）では既定ブランチ
 #            から分かれた点（git merge-base）。既定ブランチの上では、上流があれば上流との分かれた点、無ければ HEAD
-#            （コミットしていない変更だけ）。既定ブランチは origin/HEAD → main → master の順に探し、
+#            （コミットしていない変更だけ。上流と共通の履歴が無いときも HEAD）。既定ブランチは origin/HEAD → main → master の順に探し、
 #            HARNESS_BASE_BRANCH で上書きできる。ローカルと origin の両方があれば分かれた点の新しい方。
 #            既定ブランチの外で既定ブランチが分からなければ止める。起点を記録していないセッションの「実装後の検査」に使う。
 #   --only <表示名の一部>: 表示名がこの拡張正規表現に合う検査だけ実行する（作業の途中で、変更に関係する
@@ -68,7 +68,7 @@ CHECKS="$ROOT/.harness/checks.sh"
 # pull や古いブランチへの切り替えの後にも止まる。決定 0016）。
 STALE_MSG=""
 stale_pin="$(sed -n 's/^  "source_commit": *"\(.*\)",\{0,1\}$/\1/p' "$ROOT/.harness/manifest.json" 2>/dev/null | head -1)"
-stale_here="$(tr -d '\r\n' <"$ROOT/.harness/installed" 2>/dev/null || true)"
+stale_here="$(tr -d '\r\n' 2>/dev/null <"$ROOT/.harness/installed" || true)"
 if [ -n "$stale_pin" ] && [ "$stale_here" != "$stale_pin" ]; then
   STALE_MSG="harness: この作業ツリーに入っている版（${stale_here:-不明}）が manifest の固定（${stale_pin}）と違う。AGENTS.md のルールと検査ランナーが食い違いうる。直し方: bash .harness/bin/harness install"
   echo "$STALE_MSG"
@@ -167,6 +167,13 @@ if [ "$SINCE" = auto ]; then
     if upstream="$(git -C "$ROOT" rev-parse -q --verify '@{upstream}' 2>/dev/null)" && [ -n "$upstream" ]; then
       SINCE="$(git -C "$ROOT" merge-base HEAD "$upstream" 2>/dev/null)"
       SINCE_NOTE="上流との分かれた点"
+      if [ -z "$SINCE" ]; then
+        # 上流と共通の履歴が無い（手元の履歴を作り直した後など。issue #11）。上流が無いのと同じに扱う。
+        # 既定ブランチの上なので、HEAD に倒しても「タスクのコミットを黙って外す」ことにはならない
+        # （上流が無いときと同じ制限。始めに控えた --since <ref> で広げられる）。
+        SINCE="$(git -C "$ROOT" rev-parse HEAD)"
+        SINCE_NOTE="HEAD（上流と共通の履歴が無い）。コミットしていない変更だけ"
+      fi
     else
       SINCE="$(git -C "$ROOT" rev-parse HEAD)"
       SINCE_NOTE="HEAD。コミットしていない変更だけ"
