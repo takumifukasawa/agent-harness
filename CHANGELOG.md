@@ -3,6 +3,17 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.1.0] - 2026-12-01
+
+- 追加: **`harness check --since auto`**（[決定 0015 の追補](docs/decisions/0015-revisit-check-speed.md)）。差分の起点をハーネスが求める。既定ブランチ以外のブランチ（と切り離した HEAD）では既定ブランチから分かれた点、既定ブランチの上では上流との分かれた点（上流が無ければ HEAD、つまりコミットしていない変更だけ）。既定ブランチは `origin/HEAD` → `main` → `master` の順に探し、`HARNESS_BASE_BRANCH` で上書きできる。既定ブランチのローカルと `origin/` の両方があれば、分かれた点の新しい方を使う（ローカルの既定ブランチが古くても、他の人のコミットを差分に入れない）。要約の行に、どの起点を使ったか（`--since auto: main から分かれた点` など）を出す。起点が求められなければ exit 2 で止まる。既定ブランチの外で既定ブランチが分からない（見つからない）ときも、HEAD に倒してタスクのコミットを黙って外すことはせず exit 2 で止まる。
+- 変更（共通ルール）: 「実装後の検査」を `harness check --since auto` にした。そこで落ちた検査は自分の変更のせいとして直す。切り分けずに報告だけでよいのは、`on` の無い全体の検査の失敗のうち `docs/tech-debt.md` に既知の失敗として載っているものだけ。task-orchestrate を使わない普通のセッションでも、タスクで変わったファイルに関係する検査（`related` があれば関係するテストだけ）で完了を判定する。今までは既定の `check` で、差分が「push していない範囲」なので、push せずにコミットを重ねたリポジトリではタスクと関係ない検査・既存の失敗まで毎回回り、エージェントがその切り分けに時間を使っていた。フルは今までどおり最終レビューの前と push の前。
+- 回帰: `tests/check-runner.sh` の C38〜C46（コミットが無い、ブランチ、切り離した HEAD、上流の無い既定ブランチ、コミットしていない変更、既定ブランチが分からない、`HARNESS_BASE_BRANCH`、存在しない `HARNESS_BASE_BRANCH`、古いローカルの既定ブランチ）。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（コミットに出るのは `.harness/manifest.json` と `AGENTS.md` の管理ブロック）。
+  2. `.harness/checks.sh` の重い検査（単体試験・e2e など）に、変わったファイルを受け取って対象を絞るコマンドがあれば `related "<コマンド>"` を付ける（例: `vitest related --run --passWithNoTests`）。付けていない検査は、`on` のパスに当たれば本来のコマンドで回る。
+  3. 差分に関係なく毎回リポジトリ全体を見る検査（`on` も `related` も無いもの）に既存の失敗があると、実装後の検査が毎回落ちる。直すか、`docs/tech-debt.md` に既知の失敗として書く。
+  4. 既定ブランチが `main` / `master` でなく、`origin/HEAD` も無いなら、`HARNESS_BASE_BRANCH` をエージェントの環境に設定する（設定しないと、既定ブランチの外では `--since auto` が exit 2 で止まる）。
+
 ## [2.0.0] - 2026-12-01
 
 - **変更（major）: `.githooks/pre-commit` をコミットするファイル（seed）にした**（[決定 0016](docs/decisions/0016-commit-the-pre-commit-entry.md)。決定 0013 の一部改訂）。`core.hooksPath`（`.githooks`）は相対パスなので、`git worktree add` で作った作業ツリーではその作業ツリーの `.githooks` が使われる。1.x はフックを gitignore していたので、新しい作業ツリーにはフックが無く、**そこでのコミットは検査なしで黙って通っていた**（`task-orchestrate` で実装役を worktree で並列に回すときに起きる）。
