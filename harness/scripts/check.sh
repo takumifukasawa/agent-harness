@@ -211,7 +211,11 @@ if [ -n "$SINCE" ]; then
     since_files="$(printf '%s' "$CHANGED" | awk 'NF' | wc -l | tr -d ' ')"
     echo "harness check: --since auto の範囲は $(printf '%.12s' "$SINCE")（${SINCE_NOTE}）から。コミット ${since_commits} 件とコミットしていない変更、変わったファイル ${since_files} 件。"
     if [ "$since_commits" -gt 1 ]; then
-      echo "  前のタスクのコミットもこの範囲に入っているなら、その分の検査も回る。今のタスクだけを見るなら、始めに控えた --since <ref>（git rev-parse HEAD）を渡す。"
+      # 件名を見せて、前のタスクのコミットかどうかをエージェントが見分けられるようにする（起点を控えていない
+      # セッションでも、この一覧から今のタスクの直前のコミットを選べる）。
+      echo "  この範囲のコミット（新しい順。多ければ先頭の 5 件）:"
+      git -C "$ROOT" log --format='    %h %s' -n 5 "${SINCE}..HEAD" 2>/dev/null
+      echo "  前のタスクのコミットが混ざっていれば、その分の検査も回る。今のタスクだけを見るなら、今のタスクの直前のコミットを --since <ref> で渡す（始めに git rev-parse HEAD を控えていればそれ）。"
     fi
   fi
 elif [ "$FULL" = 0 ] && [ "$FAST" = 0 ] && [ -z "$ONLY" ]; then

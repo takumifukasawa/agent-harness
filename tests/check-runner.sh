@@ -288,7 +288,7 @@ runv --since nosuchref
   && printf '%s' "$OUT" | grep -q '  harness: この作業ツリーに入っている版'; } \
   && ok "C50: --since の ref が解決できないエラーにも版のずれを添える（古い版が知らない引数を ref と読んだときの手がかり）" || ng "C50"
 
-# ---- C51〜C52: --since auto の範囲を長い検査の前に言う（2.2.1）----
+# ---- C51〜C52: --since auto の範囲を長い検査の前に言う（2.3.0）----
 # A のブランチ task2 は trunk から分かれた後のコミットが 1 件。
 rm -f "$A/rel.out"; OUT="$(cd "$A" && HARNESS_BASE_BRANCH=trunk bash "$RUNNER" --since auto 2>&1)"; RC=$?
 { [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'harness check: --since auto の範囲は .*（trunk から分かれた点）から。コミット 1 件' \
@@ -297,8 +297,10 @@ rm -f "$A/rel.out"; OUT="$(cd "$A" && HARNESS_BASE_BRANCH=trunk bash "$RUNNER" -
   && ok "C51: --since auto は検査の前に範囲（起点・コミット数・ファイル数）を言う" || ng "C51"
 echo t2 >>"$A/src/t.ts"; g -C "$A" commit -q -am "task2 again"
 rm -f "$A/rel.out"; OUT="$(cd "$A" && HARNESS_BASE_BRANCH=trunk bash "$RUNNER" --since auto 2>&1)"; RC=$?
-{ [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'コミット 2 件' && printf '%s' "$OUT" | grep -q -- '始めに控えた --since <ref>'; } \
-  && ok "C52: 範囲にコミットが 2 件以上あれば、今のタスクだけを見る --since <ref> を勧める" || ng "C52"
+{ [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'コミット 2 件' \
+  && printf '%s\n' "$OUT" | grep -qE '^    [0-9a-f]{7,} task2 again$' && printf '%s\n' "$OUT" | grep -qE '^    [0-9a-f]{7,} task2$' \
+  && printf '%s' "$OUT" | grep -q -- '今のタスクの直前のコミットを --since <ref> で渡す'; } \
+  && ok "C52: 範囲にコミットが 2 件以上あれば、件名を並べ、今のタスクだけを見る --since <ref> を勧める" || ng "C52"
 
 echo
 echo "tests/check-runner.sh: pass=$passed fail=$failed"
