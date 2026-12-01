@@ -1,4 +1,4 @@
-<!-- harness:begin v=2.0.0 -->
+<!-- harness:begin v=2.1.0 -->
 # エージェント運用の共通ルール（agent-harness 管理領域）
 
 このブロックは agent-harness が管理する。直したい場合は直してよいが、`harness diff` で差分を確認し上流へ戻すこと（詳細: `.agents/skills/harness-maintain/SKILL.md`）。
@@ -32,7 +32,7 @@
 
 ## 検証と報告
 
-- 実装後は `.harness/scripts/check.sh`（`harness check`。差分に関係する検査だけが回る）を回す。これが「完了」の客観条件。`on` で飛ばす検査があるプロジェクトでは、push の前に `harness check --full` で全部回す（push の関門が求める）。
+- 実装後は `harness check --since auto`（`.harness/scripts/check.sh`。このタスクで変わったファイルに関係する検査だけが回る。起点は既定ブランチから分かれた点か、既定ブランチの上ならコミットしていない変更。始めに `git rev-parse HEAD` を控えたなら `--since <その ref>`）を回す。これが「完了」の客観条件。タスクと関係ない既存の失敗は切り分けない（出たら完了報告に 1 行書く）。`on` で飛ばす検査があるプロジェクトでは、push の前に `harness check --full` で全部回す（push の関門が求める）。
 - 振る舞いを変えたらテストを足す（バグ修正は再現テストから）。テスト基盤が無い・書けないときは足さずに完了報告へ理由を 1 行書く。確認は求めない。
 - 結果は出力ごと報告する。失敗はそのまま伝え、スキップした検査は明言する。
 - 検査を通すためにテストや検査そのものを弱めない。必要なら理由を `docs/decisions/` に残して人間に判断を委ねる。

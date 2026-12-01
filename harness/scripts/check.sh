@@ -17,6 +17,10 @@
 #            代わりに「<コマンド> <変わったファイル…>」を回す（vitest related / jest --findRelatedTests など、関係する
 #            テストだけを選ぶコマンド）。消したファイルがあるときは選び損ねうるので本来のコマンドを回す。
 #            フルの検査の記録は残さない（完了の判定の最後と push の前は --full）。
+#   --since auto: 起点を自分で求める（2.1.0）。既定ブランチ以外のブランチ（と切り離した HEAD）では既定ブランチ
+#            から分かれた点（git merge-base）。既定ブランチの上では、上流があれば上流との分かれた点、無ければ HEAD
+#            （コミットしていない変更だけ）。既定ブランチは origin/HEAD → main → master の順に探し、
+#            HARNESS_BASE_BRANCH で上書きできる。起点を記録していないセッションの「実装後の検査」に使う。
 #   --only <表示名の一部>: 表示名がこの拡張正規表現に合う検査だけ実行する（作業の途中で、変更に関係する
 #            検査だけを回すため。完了の判定はフルの check で行う。決定 0015）。--fast と併用すると両方に合うものだけ。
 #
@@ -38,7 +42,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --fast) FAST=1; shift ;;
     --full) FULL=1; shift ;;
-    --since) [ $# -ge 2 ] && [ -n "$2" ] || { echo "harness check: --since の後ろにタスクを始めたコミット（ref）を書く。例: --since \$(git rev-parse HEAD) を始めに控えておく" >&2; exit 2; }
+    --since) [ $# -ge 2 ] && [ -n "$2" ] || { echo "harness check: --since の後ろにタスクを始めたコミット（ref）か auto を書く。例: --since auto（既定ブランチから分かれた点）、--since \$(git rev-parse HEAD) を始めに控えておく" >&2; exit 2; }
             SINCE="$2"; shift 2 ;;
     --since=*) SINCE="${1#--since=}"; shift ;;
     --only) [ $# -ge 2 ] && [ -n "$2" ] || { echo "harness check: --only の後ろに表示名（の一部。拡張正規表現）を書く。例: --only 'push gate|lint'" >&2; exit 2; }
@@ -47,7 +51,7 @@ while [ $# -gt 0 ]; do
     -j|--jobs) [ $# -ge 2 ] || { echo "harness check: $1 の後ろに並列数（数字か auto）を書く" >&2; exit 2; }
             CLI_JOBS="$2"; shift 2 ;;
     --jobs=*) CLI_JOBS="${1#--jobs=}"; shift ;;
-    *) echo "harness check: 知らない引数（$1）。使い方: harness check [--full] [--fast] [--since <ref>] [--only '<表示名の一部>'] [--jobs N|auto]" >&2; exit 2 ;;
+    *) echo "harness check: 知らない引数（$1）。使い方: harness check [--full] [--fast] [--since <ref>|auto] [--only '<表示名の一部>'] [--jobs N|auto]" >&2; exit 2 ;;
   esac
 done
 if [ -n "$SINCE" ] && { [ "$FULL" = 1 ] || [ "$FAST" = 1 ]; }; then
@@ -129,6 +133,41 @@ if [ "$FAST" = 1 ] && git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 
   STAGED="$(git -C "$ROOT" -c core.quotePath=false diff --cached --no-renames --name-only --diff-filter=ACM -- 2>/dev/null | awk 'NF')"
   [ -n "$(git -C "$ROOT" diff --cached --no-renames --name-only --diff-filter=D -- 2>/dev/null | head -1)" ] && STAGED_DELETED=1
   STAGED_OK=1
+fi
+SINCE_NOTE=""
+if [ "$SINCE" = auto ]; then
+  # --since auto: タスクの起点を求める。既定ブランチの外では既定ブランチから分かれた点、既定ブランチの上では
+  # 上流との分かれた点か HEAD。求められなければ止める（黙って全部や何も無しにしない）。
+  git -C "$ROOT" rev-parse -q --verify HEAD >/dev/null 2>&1 ||
+    { echo "harness check: --since auto はコミットのある git の作業ツリーで使う。最初のコミットの前は harness check を使う" >&2; exit 2; }
+  base_branch="${HARNESS_BASE_BRANCH:-}"
+  if [ -z "$base_branch" ]; then
+    base_branch="$(git -C "$ROOT" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)"; base_branch="${base_branch#origin/}"
+  fi
+  if [ -z "$base_branch" ]; then
+    for b in main master; do
+      if git -C "$ROOT" rev-parse -q --verify "refs/heads/$b" >/dev/null 2>&1; then base_branch="$b"; break; fi
+    done
+  fi
+  base_ref=""
+  if [ -n "$base_branch" ]; then
+    for r in "refs/heads/$base_branch" "refs/remotes/origin/$base_branch"; do
+      if git -C "$ROOT" rev-parse -q --verify "$r" >/dev/null 2>&1; then base_ref="$r"; break; fi
+    done
+  fi
+  current="$(git -C "$ROOT" symbolic-ref -q --short HEAD 2>/dev/null)"
+  if [ -n "$base_ref" ] && [ "$current" != "$base_branch" ]; then
+    SINCE="$(git -C "$ROOT" merge-base HEAD "$base_ref" 2>/dev/null)"
+    SINCE_NOTE="${base_branch} から分かれた点"
+  elif upstream="$(git -C "$ROOT" rev-parse -q --verify '@{upstream}' 2>/dev/null)" && [ -n "$upstream" ]; then
+    SINCE="$(git -C "$ROOT" merge-base HEAD "$upstream" 2>/dev/null)"
+    SINCE_NOTE="上流との分かれた点"
+  else
+    SINCE="$(git -C "$ROOT" rev-parse HEAD)"
+    SINCE_NOTE="HEAD。コミットしていない変更だけ"
+  fi
+  [ -n "$SINCE" ] ||
+    { echo "harness check: --since auto の起点が求められない（${base_branch:-既定ブランチ} と共通の履歴が無い）。--since <タスクを始めたコミット> を渡す" >&2; exit 2; }
 fi
 if [ -n "$SINCE" ]; then
   # --since: <ref> から作業ツリーまで（その間のコミット + コミットしていない変更）+ 追跡していない新しいファイル。
@@ -291,7 +330,7 @@ run_queue
 echo
 echo "harness check: pass=$pass fail=$fail skipped=$skipped  (${SECONDS}s)"
 if [ "$CHANGED_MODE" = 1 ] && [ -n "$SINCE" ]; then
-  echo "  ${SINCE} からの差分に関係する検査だけ回した（変わったファイル $(printf '%s' "$CHANGED" | awk 'NF' | wc -l | tr -d ' ') 件。飛ばした検査 ${unaffected} 件。関係するテストだけ選んだ検査 ${related_n} 件）。"
+  echo "  ${SINCE}${SINCE_NOTE:+（--since auto: ${SINCE_NOTE}）} からの差分に関係する検査だけ回した（変わったファイル $(printf '%s' "$CHANGED" | awk 'NF' | wc -l | tr -d ' ') 件。飛ばした検査 ${unaffected} 件。関係するテストだけ選んだ検査 ${related_n} 件）。"
   [ "$DELETED" = 1 ] && echo "  消したファイルがあるので、related を書いた検査も本来のコマンドで回した。"
   echo "  タスク単位の軽い検査。import をたどらない影響（文言・CSS・設定）は拾えないので、最終レビューの前と push の前に harness check --full を回す。"
 elif [ "$FAST" = 1 ] && { [ "$related_n" -gt 0 ] || [ "$unaffected" -gt 0 ]; }; then

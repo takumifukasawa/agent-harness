@@ -215,6 +215,44 @@ runf
 { [ "$RC" -eq 0 ] && [ -f "$F/full.out" ] && [ ! -f "$F/rel.out" ] && printf '%s' "$OUT" | grep -q '^── fmt$'; } \
   && ok "C37: --fast でも --since でもなければ、related を書いた fast の検査は本来のコマンドを回す" || ng "C37"
 
+# ---- C38〜C43: --since auto（2.1.0。起点を記録していないセッションの実装後の検査）----
+A="$WORK/a"; mkdir -p "$A/.harness" "$A/src" && git init -q -b main "$A"
+printf '%s\n' 'check "always" "true"' 'check on "src/" related "bash rel.sh" "unit" "bash full.sh"' >"$A/.harness/checks.sh"
+printf '%s\n' 'printf "%s\n" "$@" >rel.out' >"$A/rel.sh"
+printf '%s\n' 'echo full >full.out' >"$A/full.sh"
+printf '%s\n' 'rel.out' 'full.out' >"$A/.gitignore"
+runa() { rm -f "$A/rel.out" "$A/full.out"; OUT="$(cd "$A" && bash "$RUNNER" "$@" 2>&1)"; RC=$?; }
+runa --since auto
+[ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q 'コミットのある git の作業ツリー' && ok "C38: コミットが無ければ --since auto は exit 2 で止まる" || ng "C38"
+echo a >"$A/src/a.ts"; echo b >"$A/src/b.ts"
+g -C "$A" add -A && g -C "$A" commit -q -m base
+echo old >>"$A/src/b.ts"; g -C "$A" commit -q -am "earlier work on main"
+FORK="$(g -C "$A" rev-parse HEAD)"
+g -C "$A" switch -q -c task
+echo a2 >>"$A/src/a.ts"; g -C "$A" commit -q -am task; echo n >"$A/src/n.ts"
+runa --since auto
+{ [ "$RC" -eq 0 ] && [ "$(sort "$A/rel.out" | tr '\n' '|')" = "src/a.ts|src/n.ts|" ] \
+  && printf '%s' "$OUT" | grep -q "${FORK}（--since auto: main から分かれた点）"; } \
+  && ok "C39: 既定ブランチ以外では、既定ブランチから分かれた点からの変更（コミット・未追跡）だけを渡す" || ng "C39"
+g -C "$A" switch -q --detach
+runa --since auto
+{ [ "$RC" -eq 0 ] && [ "$(sort "$A/rel.out" | tr '\n' '|')" = "src/a.ts|src/n.ts|" ]; } \
+  && ok "C40: 切り離した HEAD でも既定ブランチから分かれた点を起点にする" || ng "C40"
+rm "$A/src/n.ts"; g -C "$A" switch -q main
+runa --since auto
+{ [ "$RC" -eq 0 ] && [ ! -f "$A/rel.out" ] && [ ! -f "$A/full.out" ] && printf '%s' "$OUT" | grep -q 'HEAD。コミットしていない変更だけ'; } \
+  && ok "C41: 上流の無い既定ブランチの上では HEAD が起点（それまでのコミットは差分に入らない）" || ng "C41"
+echo b3 >>"$A/src/b.ts"
+runa --since auto
+{ [ "$RC" -eq 0 ] && [ "$(cat "$A/rel.out")" = "src/b.ts" ]; } \
+  && ok "C42: 既定ブランチの上でもコミットしていない変更は渡す" || ng "C42"
+g -C "$A" checkout -q -- src/b.ts; g -C "$A" branch -q -m main trunk; g -C "$A" switch -q task
+runa --since auto
+{ [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'HEAD。コミットしていない変更だけ'; } || { ng "C43a"; }
+rm -f "$A/rel.out"; OUT="$(cd "$A" && HARNESS_BASE_BRANCH=trunk bash "$RUNNER" --since auto 2>&1)"; RC=$?
+{ [ "$RC" -eq 0 ] && [ "$(cat "$A/rel.out" 2>/dev/null)" = "src/a.ts" ] && printf '%s' "$OUT" | grep -q 'trunk から分かれた点'; } \
+  && ok "C43: 既定ブランチが main / master でなければ HARNESS_BASE_BRANCH で指定する（無指定なら HEAD を起点にする）" || ng "C43"
+
 echo
 echo "tests/check-runner.sh: pass=$passed fail=$failed"
 [ "$failed" = 0 ] || { printf '  failed: %s\n' "${failed_names[@]}"; exit 1; }
