@@ -20,7 +20,8 @@
 #   --since auto: 起点を自分で求める（2.1.0）。既定ブランチ以外のブランチ（と切り離した HEAD）では既定ブランチ
 #            から分かれた点（git merge-base）。既定ブランチの上では、上流があれば上流との分かれた点、無ければ HEAD
 #            （コミットしていない変更だけ）。既定ブランチは origin/HEAD → main → master の順に探し、
-#            HARNESS_BASE_BRANCH で上書きできる。起点を記録していないセッションの「実装後の検査」に使う。
+#            HARNESS_BASE_BRANCH で上書きできる。ローカルと origin の両方があれば分かれた点の新しい方。
+#            既定ブランチの外で既定ブランチが分からなければ止める。起点を記録していないセッションの「実装後の検査」に使う。
 #   --only <表示名の一部>: 表示名がこの拡張正規表現に合う検査だけ実行する（作業の途中で、変更に関係する
 #            検査だけを回すため。完了の判定はフルの check で行う。決定 0015）。--fast と併用すると両方に合うものだけ。
 #
@@ -149,22 +150,31 @@ if [ "$SINCE" = auto ]; then
       if git -C "$ROOT" rev-parse -q --verify "refs/heads/$b" >/dev/null 2>&1; then base_branch="$b"; break; fi
     done
   fi
-  base_ref=""
-  if [ -n "$base_branch" ]; then
-    for r in "refs/heads/$base_branch" "refs/remotes/origin/$base_branch"; do
-      if git -C "$ROOT" rev-parse -q --verify "$r" >/dev/null 2>&1; then base_ref="$r"; break; fi
-    done
-  fi
   current="$(git -C "$ROOT" symbolic-ref -q --short HEAD 2>/dev/null)"
-  if [ -n "$base_ref" ] && [ "$current" != "$base_branch" ]; then
-    SINCE="$(git -C "$ROOT" merge-base HEAD "$base_ref" 2>/dev/null)"
-    SINCE_NOTE="${base_branch} から分かれた点"
-  elif upstream="$(git -C "$ROOT" rev-parse -q --verify '@{upstream}' 2>/dev/null)" && [ -n "$upstream" ]; then
-    SINCE="$(git -C "$ROOT" merge-base HEAD "$upstream" 2>/dev/null)"
-    SINCE_NOTE="上流との分かれた点"
+  if [ -n "$base_branch" ] && [ "$current" = "$base_branch" ]; then
+    if upstream="$(git -C "$ROOT" rev-parse -q --verify '@{upstream}' 2>/dev/null)" && [ -n "$upstream" ]; then
+      SINCE="$(git -C "$ROOT" merge-base HEAD "$upstream" 2>/dev/null)"
+      SINCE_NOTE="上流との分かれた点"
+    else
+      SINCE="$(git -C "$ROOT" rev-parse HEAD)"
+      SINCE_NOTE="HEAD。コミットしていない変更だけ"
+    fi
   else
-    SINCE="$(git -C "$ROOT" rev-parse HEAD)"
-    SINCE_NOTE="HEAD。コミットしていない変更だけ"
+    # 既定ブランチの外（と切り離した HEAD）。既定ブランチが分からないときに HEAD へ倒すと、タスクのコミットが
+    # 黙って検査から外れるので止める。ローカルと origin の両方があれば、分かれた点の新しい方を使う（ローカルの
+    # 既定ブランチが古いと、他の人のコミットまで差分に入るため）。
+    [ -n "$base_branch" ] ||
+      { echo "harness check: --since auto の既定ブランチが分からない（origin/HEAD も main も master も無い）。HARNESS_BASE_BRANCH=<既定ブランチ> を設定するか、--since <タスクを始めたコミット> を渡す" >&2; exit 2; }
+    found=0; SINCE=""
+    for r in "refs/heads/$base_branch" "refs/remotes/origin/$base_branch"; do
+      git -C "$ROOT" rev-parse -q --verify "$r" >/dev/null 2>&1 || continue
+      found=1
+      mb="$(git -C "$ROOT" merge-base HEAD "$r" 2>/dev/null)" || continue
+      if [ -z "$SINCE" ] || git -C "$ROOT" merge-base --is-ancestor "$SINCE" "$mb" 2>/dev/null; then SINCE="$mb"; fi
+    done
+    [ "$found" = 1 ] ||
+      { echo "harness check: --since auto の既定ブランチ（${base_branch}）が見つからない（ローカルにも origin にも無い）。HARNESS_BASE_BRANCH を直すか、--since <タスクを始めたコミット> を渡す" >&2; exit 2; }
+    SINCE_NOTE="${base_branch} から分かれた点"
   fi
   [ -n "$SINCE" ] ||
     { echo "harness check: --since auto の起点が求められない（${base_branch:-既定ブランチ} と共通の履歴が無い）。--since <タスクを始めたコミット> を渡す" >&2; exit 2; }

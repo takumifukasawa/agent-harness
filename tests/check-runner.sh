@@ -215,7 +215,7 @@ runf
 { [ "$RC" -eq 0 ] && [ -f "$F/full.out" ] && [ ! -f "$F/rel.out" ] && printf '%s' "$OUT" | grep -q '^── fmt$'; } \
   && ok "C37: --fast でも --since でもなければ、related を書いた fast の検査は本来のコマンドを回す" || ng "C37"
 
-# ---- C38〜C43: --since auto（2.1.0。起点を記録していないセッションの実装後の検査）----
+# ---- C38〜C46: --since auto（2.1.0。起点を記録していないセッションの実装後の検査）----
 A="$WORK/a"; mkdir -p "$A/.harness" "$A/src" && git init -q -b main "$A"
 printf '%s\n' 'check "always" "true"' 'check on "src/" related "bash rel.sh" "unit" "bash full.sh"' >"$A/.harness/checks.sh"
 printf '%s\n' 'printf "%s\n" "$@" >rel.out' >"$A/rel.sh"
@@ -248,10 +248,21 @@ runa --since auto
   && ok "C42: 既定ブランチの上でもコミットしていない変更は渡す" || ng "C42"
 g -C "$A" checkout -q -- src/b.ts; g -C "$A" branch -q -m main trunk; g -C "$A" switch -q task
 runa --since auto
-{ [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q 'HEAD。コミットしていない変更だけ'; } || { ng "C43a"; }
+{ [ "$RC" -eq 2 ] && [ ! -f "$A/rel.out" ] && printf '%s' "$OUT" | grep -q 'HARNESS_BASE_BRANCH=<既定ブランチ>'; } \
+  && ok "C43: 既定ブランチが分からなければ、既定ブランチの外では HEAD に倒さず exit 2（タスクのコミットを黙って外さない）" || ng "C43"
 rm -f "$A/rel.out"; OUT="$(cd "$A" && HARNESS_BASE_BRANCH=trunk bash "$RUNNER" --since auto 2>&1)"; RC=$?
 { [ "$RC" -eq 0 ] && [ "$(cat "$A/rel.out" 2>/dev/null)" = "src/a.ts" ] && printf '%s' "$OUT" | grep -q 'trunk から分かれた点'; } \
-  && ok "C43: 既定ブランチが main / master でなければ HARNESS_BASE_BRANCH で指定する（無指定なら HEAD を起点にする）" || ng "C43"
+  && ok "C44: 既定ブランチが main / master でなければ HARNESS_BASE_BRANCH で指定する" || ng "C44"
+rm -f "$A/rel.out"; OUT="$(cd "$A" && HARNESS_BASE_BRANCH=develop bash "$RUNNER" --since auto 2>&1)"; RC=$?
+{ [ "$RC" -eq 2 ] && [ ! -f "$A/rel.out" ] && printf '%s' "$OUT" | grep -q '既定ブランチ（develop）が見つからない'; } \
+  && ok "C45: HARNESS_BASE_BRANCH のブランチがローカルにも origin にも無ければ exit 2" || ng "C45"
+# C46: ローカルの既定ブランチが古く、タスクは origin/<既定> から切った（worktree を作るアプリでよくある形）。
+g -C "$A" switch -q trunk; g -C "$A" switch -q -c others; echo m >"$A/src/m.ts"; g -C "$A" add -A; g -C "$A" commit -q -m "others' work"
+g -C "$A" update-ref refs/remotes/origin/trunk HEAD; g -C "$A" switch -q -c task2 origin/trunk; g -C "$A" branch -q -D others
+echo t >"$A/src/t.ts"; g -C "$A" add -A; g -C "$A" commit -q -m task2
+rm -f "$A/rel.out"; OUT="$(cd "$A" && HARNESS_BASE_BRANCH=trunk bash "$RUNNER" --since auto 2>&1)"; RC=$?
+{ [ "$RC" -eq 0 ] && [ "$(cat "$A/rel.out" 2>/dev/null)" = "src/t.ts" ]; } \
+  && ok "C46: ローカルと origin の既定ブランチのうち、分かれた点の新しい方を起点にする（古いローカルの分だけ範囲を広げない）" || ng "C46"
 
 echo
 echo "tests/check-runner.sh: pass=$passed fail=$failed"
