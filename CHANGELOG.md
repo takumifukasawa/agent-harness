@@ -3,6 +3,14 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.2.1] - 2026-12-02
+
+- 変更: **`harness check --since auto` が、長い検査を始める前に求めた範囲を言う**（[決定 0015 の追補](docs/decisions/0015-revisit-check-speed.md)）。起点のコミット・どの起点か・その後のコミット数・変わったファイル数を 1 行で出す。コミットが 2 件以上あれば、前のタスクのコミットまで範囲に入っているかもしれないので、始めに控えた `--since <ref>` を勧める。今までは要約の最後にしか出ず、push せずにコミットを重ねたブランチでは、前のタスクのファイルまで「関係あり」になって重い通し試験が回ってから気付いた。検査の結果（exit コード）は変えない。
+- 変更（共通ルール）: 「検証と報告」に 1 項目足した。検査の後にテストだけを直したときは、直したテストと数秒で終わる検査だけを回し直す。全体の検査をもう一度回すのは製品のコードを変えたときだけ。重い通し試験のあるプロジェクトで、テストを直すたびに全体を回し直して 1 回 10 分以上を使っていた。
+- 回帰: `tests/check-runner.sh` の C51〜C52。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（コミットに出るのは `.harness/manifest.json` と `AGENTS.md` の管理ブロック）。
+
 ## [2.2.0] - 2026-12-01
 
 - 追加: **`harness check` が、作業ツリーに入っている版（`.harness/installed`）と manifest の固定（`source_commit`）の食い違いを言う**（[決定 0016 の追補](docs/decisions/0016-commit-the-pre-commit-entry.md)。issue #8）。長く使う worktree のブランチが新しい版へ進むと（main の取り込みや早送り）、`AGENTS.md` の管理ブロックと manifest は新しい版になるのに、gitignore した配布物は古いまま残る。たとえば 2.1.0 のルールどおり `--since auto` を渡すと、2.0.0 の `check.sh` は `auto` を ref と読んで止まる。冒頭と要約の最後に 1 行ずつ、直し方（`bash .harness/bin/harness install`）を出す。`--since` の ref が解決できないエラーにも添える。検査の結果（exit コード）は変えない。`doctor` の WARN と SessionStart の 1 行は前からある。
