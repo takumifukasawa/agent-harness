@@ -20,6 +20,7 @@
 | [0014](0014-push-gate-checks-security-review.md) | push の前に 1 回だけレビューし、レビュー済みの印が無い push を PreToolUse hook で止める（`permissions.ask` は実機で確認が出なかった） | 採用 | 2026-10-16 |
 | [0015](0015-revisit-check-speed.md) | 検査を減らさず緩めず、回し方（並列・フルを回す場面・二重起動の防止）を変える | 採用 | 2026-11-25 |
 | [0016](0016-commit-the-pre-commit-entry.md) | `.githooks/pre-commit` だけはコミットする（数行の入口。linked worktree で検査が黙って飛ぶのを止める。0013 の一部改訂） | 採用 | 2026-12-01 |
+| [0018](0018-orchestrator-light-recheck.md) | 統括は実装役の検査を同じコミットで丸ごと回し直さない（同じコミットなら `--fast` だけ。push の前の `--full` は今までどおり） | 採用 | 2026-12-05 |
 
 配管・ワークフローの個別の決定（配布方式、Windows 対応、再試行の方式 など 11 件）は `../../DESIGN.md` §10 の決定ログにある。新しい決定はここに 1 ファイルずつ足す。
 
