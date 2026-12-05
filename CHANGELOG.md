@@ -3,6 +3,12 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [Unreleased]
+
+- 変更（task-orchestrate）: **統括は、実装役が同じコミットで回した検査を丸ごと回し直さない**（[決定 0018](docs/decisions/0018-orchestrator-light-recheck.md)）。HEAD が report の「検査したコミット」と同じで作業ツリーが空なら、統括は `harness check --fast` だけを回し、重い検査は report の要約の行と失敗ごとの分類から判定する。条件を外れたら今までどおり丸ごと回す。push の前と最終レビューの前の `--full` は変わらない。実装役への指示に、report の先頭へ検査したコミット・要約の行・失敗の分類を書くことを足した。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（コミットに出るのは `.harness/manifest.json` と task-orchestrate の SKILL.md）。
+
 ## [2.3.1] - 2026-12-02
 
 - 修正: **既定ブランチの上で、上流と共通の履歴が無いと `--since auto` が止まっていた**（issue #11）。手元の履歴を作り直した後などで `main` と `origin/main` に分かれた点が無いと、実装後の検査が毎回 exit 2 になり、エージェントが ref を手で選ぶ必要があった。上流が無いときと同じく HEAD（コミットしていない変更だけ）を起点にし、範囲の行に `HEAD（上流と共通の履歴が無い）` と出す。既定ブランチ以外のブランチで既定ブランチと共通の履歴が無いときは、今までどおり exit 2（HEAD に倒すとタスクのコミットが黙って外れる）。
