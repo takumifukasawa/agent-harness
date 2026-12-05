@@ -416,6 +416,40 @@ L17() {
 }
 L17; ok_or_fail "L17: git でない source から導入しても、pre-commit はコミットを止めない（版を比べない）"
 
+# ---------------------------------------------------------------- L18: linked worktree の install は払い出しの事故を言う
+# worktree が古い分岐点で払い出された（14 / 25 コミット遅れ。learnings 2026-09-18）ことに、実装役が手で
+# merge-base を叩くまで気付けなかった。install の最後に、main worktree のブランチより遅れていることと、
+# install の後に作業ツリーへ残った差分を言う（決定 0017）。install 自体は成功なので終了コードは 0 のまま。
+L18() {
+  local C="$WORK/l18" W="$WORK/l18-wt" W2="$WORK/l18-wt2"
+  cp -a "$BASE" "$C"
+  printf '%s\n' "$SRC" >"$C/.harness/source.local"
+  g -C "$C" worktree add -q "$W" -b l18-old >/dev/null 2>&1 || { errors+=("worktree を作れない"); return; }
+  g -C "$C" commit -q --no-verify --allow-empty -m a && g -C "$C" commit -q --no-verify --allow-empty -m b
+  OUT="$(cd "$W" && bash "$SRC/bin/harness" install 2>&1)"; CODE=$?
+  [ "$CODE" = 0 ] || errors+=("遅れた worktree で install の終了コードが ${CODE}")
+  printf '%s\n' "$OUT" | grep -q 'main より 2 コミット遅れている' || errors+=("遅れ（main より 2 コミット）を言わない")
+  printf '%s\n' "$OUT" | grep -qF 'git merge --ff-only main' || errors+=("自分のコミットが無いのに ff の直し方を出さない")
+  # 自分のコミットがあれば ff は勧めない
+  g -C "$W" commit -q --no-verify --allow-empty -m own
+  OUT="$(cd "$W" && bash "$SRC/bin/harness" install 2>&1)"
+  printf '%s\n' "$OUT" | grep -qF 'git merge --ff-only' && errors+=("自分のコミットがあるのに ff を勧めた")
+  printf '%s\n' "$OUT" | grep -q 'main に無いコミットが 1 件' || errors+=("自分のコミットの件数を言わない")
+  # 追いついている worktree では何も言わない。差分があればそれは言う
+  g -C "$C" worktree add -q "$W2" -b l18-new >/dev/null 2>&1 || { errors+=("2 本目の worktree を作れない"); return; }
+  OUT="$(cd "$W2" && bash "$SRC/bin/harness" install 2>&1)"
+  printf '%s\n' "$OUT" | grep -q '注意:' && errors+=("追いついていて差分も無い worktree で注意を出した")
+  : >"$W2/stray.txt"
+  OUT="$(cd "$W2" && bash "$SRC/bin/harness" install 2>&1)"
+  printf '%s\n' "$OUT" | grep -q 'stray.txt' || errors+=("install の後の差分（stray.txt）を言わない")
+  # main worktree では言わない（差分があっても）
+  : >"$C/stray.txt"
+  OUT="$(cd "$C" && bash "$SRC/bin/harness" install 2>&1)"
+  printf '%s\n' "$OUT" | grep -q '注意:' && errors+=("main worktree で注意を出した")
+  return 0
+}
+L18; ok_or_fail "L18: linked worktree の install は、main worktree のブランチより遅れていることと残った差分を言う"
+
 echo
 echo "tests/lockfile.sh: pass=$passed fail=$failed"
 [ "$failed" = 0 ] || { printf '  failed: %s\n' "${failed_names[@]}"; exit 1; }
