@@ -3,11 +3,15 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
-## [Unreleased]
+## [2.4.0] - 2026-12-05
 
-- 変更（task-orchestrate）: **統括は、実装役が同じコミットで回した検査を丸ごと回し直さない**（[決定 0018](docs/decisions/0018-orchestrator-light-recheck.md)）。HEAD が report の「検査したコミット」と同じで作業ツリーが空なら、統括は `harness check --fast` だけを回し、重い検査は report の要約の行と失敗ごとの分類から判定する。条件を外れたら今までどおり丸ごと回す。push の前と最終レビューの前の `--full` は変わらない。実装役への指示に、report の先頭へ検査したコミット・要約の行・失敗の分類を書くことを足した。
+- 追加: **linked worktree で `harness install` を回すと、最後に払い出しの事故を 2 つ確かめて `注意:` の行で言う**（[決定 0017](docs/decisions/0017-install-reports-stale-worktree.md)）。(1) main worktree のブランチより遅れている（古い分岐点で払い出された）なら、何コミット遅れているかと直し方を言う。自分のコミットがまだ無ければ `git merge --ff-only <ブランチ>` を出す。(2) install の後に作業ツリーに差分があれば、その中身を言う。今までは `task-orchestrate` §2.1c の文章で、実装役に手で `git status` と `git merge-base` を叩かせていた（古い分岐点は 2 回踏んだ）。終了コードは変えない。
+- 変更（スキル）: `task-orchestrate` §2.1c の手順 2・3 を「install の出力の `注意:` に従う」にまとめた。
+- 変更（task-orchestrate）: **統括は、実装役が同じコミットで回した検査を丸ごと回し直さない**（[決定 0018](docs/decisions/0018-orchestrator-light-recheck.md)。#13）。HEAD が report の「検査したコミット」と同じで作業ツリーが空なら、統括は `harness check --fast` だけを回し、重い検査は report の要約の行と失敗ごとの分類から判定する。条件を外れたら今までどおり丸ごと回す。push の前と最終レビューの前の `--full` は変わらない。実装役への指示に、report の先頭へ検査したコミット・要約の行・失敗の分類を書くことを足した。
+- 回帰: `tests/lockfile.sh` の L18。
 - **プロジェクト側で必要な作業**:
-  1. `bash .harness/bin/harness update`（コミットに出るのは `.harness/manifest.json` と task-orchestrate の SKILL.md）。
+  1. `bash .harness/bin/harness update`（コミットに出るのは `.harness/manifest.json`）。
+  2. install の新しい表示は、manifest が 2.4.0 以降を固定した後に作った（または install し直した）worktree でだけ出る。
 
 ## [2.3.1] - 2026-12-02
 
