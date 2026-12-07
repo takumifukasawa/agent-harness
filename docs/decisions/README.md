@@ -22,6 +22,7 @@
 | [0016](0016-commit-the-pre-commit-entry.md) | `.githooks/pre-commit` だけはコミットする（数行の入口。linked worktree で検査が黙って飛ぶのを止める。0013 の一部改訂） | 採用 | 2026-12-01 |
 | [0017](0017-install-reports-stale-worktree.md) | linked worktree の `install` が、古い分岐点（main worktree のブランチより遅れ）と残った差分を言う | 採用 | 2026-12-05 |
 | [0018](0018-orchestrator-light-recheck.md) | 統括は実装役の検査を同じコミットで丸ごと回し直さない（同じコミットなら `--fast` だけ。push の前の `--full` は今までどおり） | 採用 | 2026-12-05 |
+| [0019](0019-bootstrap-worktree-from-main.md) | 配布物の無い linked worktree は、SessionStart hook が main worktree の CLI（`harness bootstrap`）で、同じ版の配布物を写す（ネットワークに出ない。写せなければ利用者に見える案内） | 採用 | 2026-12-07 |
 
 配管・ワークフローの個別の決定（配布方式、Windows 対応、再試行の方式 など 11 件）は `../../DESIGN.md` §10 の決定ログにある。新しい決定はここに 1 ファイルずつ足す。
 

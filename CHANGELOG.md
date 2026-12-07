@@ -3,6 +3,17 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.5.0] - 2026-12-07
+
+- 追加: **配布物の無い linked worktree を Claude Code で開くと、SessionStart hook が main worktree から同じ版の配布物を写す**（[決定 0019](docs/decisions/0019-bootstrap-worktree-from-main.md)。新しいサブコマンド `harness bootstrap`）。外部の worktree 管理ツールが worktree を作ってすぐ agent を起動すると、スキル・CLI・push の関門が無いまま始まっていた。SessionStart の案内は model の文脈に入るだけで、最初の指示が別の作業だと読まれなかった（導入先、2026-12-06）。写すのは、main に入っている版がこの worktree の manifest の固定と同じで、main 側のファイルがすべて manifest のハッシュどおりのときだけ。source には触らない（ネットワークに出ない）。写したら `reloadSkills` でその session にスキルを拾わせる。
+- 変更: **配布物が無いときの SessionStart の案内を、利用者の画面にも出す**（hook の JSON の `systemMessage`）。今までは model の文脈にしか入らなかった。
+- 回帰: `tests/lockfile.sh` の L19。
+- **範囲外**: Codex。`.codex/hooks.json` 自体が gitignore されているので、配布物の無い worktree には hook が無い（決定 0019 の「影響」）。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（コミットに出るのは `.harness/manifest.json` と `.claude/settings.json`）。**`.claude/settings.json` もコミットする**（新しい SessionStart hook はここにある）。
+  2. node が無い PC では `.claude/settings.json` が自動で書き換わらない。`.harness/adapters/claude.settings.fragment.json` の `hooks.SessionStart` を手で写す。
+  3. 効くのは、main worktree に同じ版を入れてから作った linked worktree。各 PC の main worktree で一度 `harness install`（または update）を回しておく。
+
 ## [2.4.0] - 2026-12-05
 
 - 追加: **linked worktree で `harness install` を回すと、最後に払い出しの事故を 2 つ確かめて `注意:` の行で言う**（[決定 0017](docs/decisions/0017-install-reports-stale-worktree.md)）。(1) main worktree のブランチより遅れている（古い分岐点で払い出された）なら、何コミット遅れているかと直し方を言う。自分のコミットがまだ無ければ `git merge --ff-only <ブランチ>` を出す。(2) install の後に作業ツリーに差分があれば、その中身を言う。今までは `task-orchestrate` §2.1c の文章で、実装役に手で `git status` と `git merge-base` を叩かせていた（古い分岐点は 2 回踏んだ）。終了コードは変えない。

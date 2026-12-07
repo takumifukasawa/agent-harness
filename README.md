@@ -33,7 +33,7 @@ curl -fsSL https://raw.githubusercontent.com/takumifukasawa/agent-harness/main/b
 | `.githooks/pre-commit`（検査の入口。数行で、`check.sh --fast` に渡すだけ。2.0.0 から） | 実行ビット付きでコミットする。`update` は書き換えない |
 | それ以外の配布物（CLI、スクリプト、スキル、役割ファイル、`.codex/hooks.json`） | **コミットしない**。`init` が `.gitignore` の管理ブロックに載せる。clone した先では `harness install` で入れる |
 
-`.githooks/pre-commit` だけコミットするのは、`git worktree add` で作った作業ツリーでも検査を飛ばさないため（[決定 0016](docs/decisions/0016-commit-the-pre-commit-entry.md)）。`core.hooksPath`（`.githooks`）は相対パスで、設定は作業ツリー間で共有されるので、新しい作業ツリーではその作業ツリーの `.githooks` が使われる。そこで検査ランナーがまだ無ければ（install 前）、フックは黙って通さずにコミットを止め、そのまま回せる直し方（`cd <作業ツリー> && bash <main の作業ツリー>/.harness/bin/harness install`）を出す。
+`.githooks/pre-commit` だけコミットするのは、`git worktree add` で作った作業ツリーでも検査を飛ばさないため（[決定 0016](docs/decisions/0016-commit-the-pre-commit-entry.md)）。`core.hooksPath`（`.githooks`）は相対パスで、設定は作業ツリー間で共有されるので、新しい作業ツリーではその作業ツリーの `.githooks` が使われる。そこで検査ランナーがまだ無ければ（install 前）、フックは黙って通さずにコミットを止め、そのまま回せる直し方（`cd <作業ツリー> && bash <main の作業ツリー>/.harness/bin/harness install`）を出す。Claude Code で開いたときは、SessionStart hook が main の作業ツリーから同じ版の配布物を写す（[決定 0019](docs/decisions/0019-bootstrap-worktree-from-main.md)。main に同じ版が入っているときだけ。写せなければ画面に直し方を出す）。
 
 - clone した直後は `core.hooksPath` がまだ設定されていない（ローカルの設定なので clone では来ない）。最初に `harness install` を回す。
 - 2.0.0 より前のコミット（フックがコミットされていない）を checkout した作業ツリーでは、相変わらずフックが無く検査は飛ぶ。古い分岐点から作業ツリーを作るときは、先に main を取り込む。
@@ -87,6 +87,7 @@ harness status
 | `status` | 導入版、手で直したファイル（MODIFIED）の一覧 |
 | `update [--ref <tag>]` | 新版を取り込み、manifest の `source_commit` を書き換える（版を上げる）。CHANGELOG を表示し、手変更は保持して `.harness/conflicts/` に新版を置く |
 | `install` | manifest に固定された版をそのまま入れる。manifest は変えない（clone 直後、他の人が上げた版を pull した後） |
+| `bootstrap` | 配布物の無い linked worktree に、同じ版が入った main worktree から配布物を写す（ネットワークに出ない）。SessionStart hook が main worktree の CLI で呼ぶので、手で回すことはふつう無い（[決定 0019](docs/decisions/0019-bootstrap-worktree-from-main.md)） |
 | `diff` | 手で直した管理ファイルの差分（上流に戻す候補） |
 | `upstream <path>...` | このリポジトリへ書き戻す（source がローカル clone のとき） |
 | `check [--fast]` | `.harness/checks.sh` に登録した検査を回す（`--fast` は pre-commit 用） |

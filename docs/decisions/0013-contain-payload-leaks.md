@@ -87,3 +87,9 @@ npm が `package-lock.json` だけをコミットして `node_modules` をコミ
 - **きっかけ**: GitHub issue #1。導入先で、統括が実装役への指示に端末の CoreDevice の ID を書き、実装役がスクリプトの既定値に写した。約 100 コミット後の最終レビューまで気付かれず、push 前の履歴の作り直しになった。issue は「PC ごとの非公開語の一覧（gitignore）を commit 時に検査し、commit-msg / pre-push の hook を配る」案を出した。
 - **採用**: 共通ルール（`AGENTS.md` の管理ブロック）・`task-orchestrate`・実装役の役割文に「機械識別子をコードの既定値・コミット・指示に書かない。環境変数か実行時の取得にする」を書く。機械で止める部分は、push 前のレビューにプロジェクトの観点を足す計画（[push-review-project-criteria](../plans/active/push-review-project-criteria.md)）で、判断で見る。
 - **落選**: PC ごとの語の一覧（この決定の落選案と同じ理由。一覧に載らない ID は素通りし、一覧そのものが漏らしたくない値の一覧になる。2026-11-26 にユーザーが改めてこちらを選ばなかった）。commit-msg の hook を配る（決定 0014 の追補で落選済み）。UUID やチーム ID を形で止める（普通のコードにも同じ形が出てくる）。
+
+## 追補（2026-12-07、2.5.0）: やり直す条件の 1 件目（外部の worktree 管理ツールが作った worktree）
+
+- **起きたこと**: 導入先で、外部の worktree 管理ツールが linked worktree を作ってすぐ agent を起動し、配布物が無いまま session が始まった。SessionStart の案内は出ていて model の文脈にも入っていたが、最初の指示が別の作業だったので読まれなかった。push の関門も黙って効いていなかった。
+- **判定**: 「案内で防げない」は、文章の案内については満たした。「繰り返し」は 1 件目なので満たしていない。clone 直後と同じく「配布物が無い状態から始まる経路」なので、外部ツールで作った worktree もこの条件に含める。
+- **対応**: コミットする範囲は変えない。配布物の無い linked worktree は、SessionStart hook が main worktree から写す（[0019](0019-bootstrap-worktree-from-main.md)）。直らない経路（clone 直後・古い分岐点・bare リポジトリ・Codex）で繰り返したら、コミットする範囲を見直す。

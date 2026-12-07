@@ -450,6 +450,76 @@ L18() {
 }
 L18; ok_or_fail "L18: linked worktree の install は、main worktree のブランチより遅れていることと残った差分を言う"
 
+# ---------------------------------------------------------------- L19: 配布物の無い linked worktree は main worktree から写す
+# 外部の worktree 管理ツールが worktree を作って agent をすぐ起動すると、配布物（スキル・CLI・push の関門）が
+# 無いまま始まる。SessionStart の案内は model の文脈に入るだけで、最初の指示が別の作業だと読まれなかった
+# （導入先、2026-12-06）。main worktree に同じ版が入っていれば、ネットワークに出ずに写す（決定 0019）。
+L19() {
+  local C="$WORK/l19" W="$WORK/l19-wt" W2="$WORK/l19-wt2" W3="$WORK/l19-wt3" W4="$WORK/l19-wt4" W5="$WORK/l19-wt5"
+  local pin cmd keep
+  # main worktree は、固定した版を install 済みのもの（BASE は L5 で manifest だけ進んでいるので、clone して install する）
+  clone_base "$C"
+  (cd "$C" && HARNESS_SOURCE="$SRC" bash "$SRC/bin/harness" install) >/dev/null 2>&1 || { errors+=("main の install に失敗した"); return; }
+  pin="$(sed -n 's/^  "source_commit": *"\(.*\)",\{0,1\}$/\1/p' "$C/.harness/manifest.json")"
+  g -C "$C" worktree add -q "$W" -b l19 >/dev/null 2>&1 || { errors+=("worktree を作れない"); return; }
+  [ ! -f "$W/.harness/bin/harness" ] || errors+=("前提が崩れた: worktree に CLI がある")
+  # source は解決しない（存在しない source を指しても写せる = ネットワークにも出ない）
+  OUT="$(cd "$W" && HARNESS_SOURCE="$WORK/nowhere" bash "$C/.harness/bin/harness" bootstrap 2>"$WORK/l19.err")"; CODE=$?
+  [ "$CODE" = 0 ] || errors+=("bootstrap の終了コードが ${CODE}: $(cat "$WORK/l19.err")")
+  [ -f "$W/.harness/bin/harness" ] || errors+=("bootstrap が写さなかった。出力: ${OUT} / stderr: $(cat "$WORK/l19.err")")
+  local f
+  for f in .harness/bin/harness .harness/scripts/session-start.sh .harness/scripts/push-gate.sh \
+           .claude/skills/session-catchup/SKILL.md .agents/skills/session-catchup/SKILL.md .claude/agents/implementer.md; do
+    [ -f "$W/$f" ] || errors+=("写っていない: $f")
+  done
+  [ -x "$C/.harness/bin/harness" ] && { [ -x "$W/.harness/bin/harness" ] || errors+=("実行ビットが写っていない"); }
+  [ "$(tr -d '\r\n' <"$W/.harness/installed" 2>/dev/null)" = "$pin" ] || errors+=(".harness/installed が固定した版になっていない")
+  [ -z "$(git -C "$W" status --porcelain)" ] || errors+=("写した後に差分がある: $(git -C "$W" status --porcelain | tr '\n' ' ')")
+  printf '%s\n' "$OUT" | grep -q '"reloadSkills": *true' || errors+=("reloadSkills を出さない")
+  printf '%s\n' "$OUT" | grep -q '"systemMessage"' || errors+=("利用者に見える systemMessage を出さない")
+  if command -v node >/dev/null 2>&1; then
+    printf '%s' "$OUT" | node -e 'JSON.parse(require("fs").readFileSync(0,"utf8"))' 2>/dev/null || errors+=("出力が JSON として読めない: $OUT")
+  fi
+  # main 側で手直しされた（drift）ファイルがあれば何も写さず、install を案内する
+  keep="$(cat "$C/.harness/scripts/gc.sh")"
+  printf '# local edit\n' >>"$C/.harness/scripts/gc.sh"
+  g -C "$C" worktree add -q "$W2" -b l19-2 >/dev/null 2>&1
+  OUT="$(cd "$W2" && bash "$C/.harness/bin/harness" bootstrap 2>&1)"; CODE=$?
+  [ "$CODE" = 0 ] || errors+=("drift のとき bootstrap が非 0（${CODE}）")
+  [ ! -f "$W2/.harness/bin/harness" ] || errors+=("drift があるのに写した")
+  printf '%s\n' "$OUT" | grep -q 'gc.sh' || errors+=("drift したファイルの名前を言わない")
+  printf '%s\n' "$OUT" | grep -qF "$C/.harness/bin/harness\\\" install" || errors+=("main の CLI での install を案内しない: $OUT")
+  printf '%s\n' "$keep" >"$C/.harness/scripts/gc.sh"
+  # main に入っている版が違えば写さない
+  cp "$C/.harness/installed" "$WORK/l19.installed"; printf 'deadbeef\n' >"$C/.harness/installed"
+  g -C "$C" worktree add -q "$W3" -b l19-3 >/dev/null 2>&1
+  OUT="$(cd "$W3" && bash "$C/.harness/bin/harness" bootstrap 2>&1)"
+  [ ! -f "$W3/.harness/bin/harness" ] || errors+=("版が違うのに写した")
+  printf '%s\n' "$OUT" | grep -q 'deadbeef' || errors+=("main に入っている版を言わない")
+  cp "$WORK/l19.installed" "$C/.harness/installed"
+  # main worktree そのものでは使えない
+  OUT="$(cd "$C" && bash "$C/.harness/bin/harness" bootstrap 2>&1)"; CODE=$?
+  [ "$CODE" != 0 ] || errors+=("main worktree で bootstrap が成功した")
+  # コミットされている .claude/settings.json の SessionStart が、写して JSON を返す
+  if command -v node >/dev/null 2>&1; then
+    cmd="$(node -e 'const s=require(process.argv[1]);const h=s.hooks.SessionStart.flatMap(e=>e.hooks).find(h=>h.command.includes(".harness/"));console.log(h?h.command:"")' "$C/.claude/settings.json")"
+    g -C "$C" worktree add -q "$W4" -b l19-4 >/dev/null 2>&1
+    OUT="$(cd "$W4" && CLAUDE_PROJECT_DIR="$W4" bash -c "$cmd" 2>/dev/null)"; CODE=$?
+    [ "$CODE" = 0 ] || errors+=("SessionStart のコマンドが非 0（${CODE}）")
+    [ -f "$W4/.claude/skills/session-catchup/SKILL.md" ] || errors+=("SessionStart がスキルを写していない")
+    printf '%s' "$OUT" | node -e 'JSON.parse(require("fs").readFileSync(0,"utf8"))' 2>/dev/null || errors+=("SessionStart の出力が JSON として読めない: $OUT")
+    # main に CLI が無ければ、利用者にも見える案内（JSON）を出す
+    mv "$C/.harness/bin/harness" "$WORK/l19.cli"
+    g -C "$C" worktree add -q "$W5" -b l19-5 >/dev/null 2>&1
+    OUT="$(cd "$W5" && CLAUDE_PROJECT_DIR="$W5" bash -c "$cmd" 2>/dev/null)"
+    printf '%s' "$OUT" | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));if(!/install/.test(j.systemMessage))process.exit(1)' 2>/dev/null ||
+      errors+=("main に CLI が無いとき、systemMessage で install を案内しない: $OUT")
+    mv "$WORK/l19.cli" "$C/.harness/bin/harness"
+  fi
+  return 0
+}
+L19; ok_or_fail "L19: 配布物の無い linked worktree は、同じ版が入った main worktree から写す（drift・版違い・CLI 無しは案内）"
+
 echo
 echo "tests/lockfile.sh: pass=$passed fail=$failed"
 [ "$failed" = 0 ] || { printf '  failed: %s\n' "${failed_names[@]}"; exit 1; }
