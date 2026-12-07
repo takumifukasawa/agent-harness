@@ -4,6 +4,7 @@
 #   harness init   [--source <path|git-url>] [--ref <branch|tag>] [--agents claude,codex]
 #   harness update [--ref <branch|tag>]   # 版を上げる。manifest の source_commit を書き換える
 #   harness install                       # manifest に固定された版（source_commit）をそのまま入れる（clone 直後など）
+#   harness bootstrap                     # linked worktree に main worktree の配布物を写す（SessionStart hook が呼ぶ）
 #   harness status
 #   harness diff
 #   harness upstream <path>...
@@ -1073,6 +1074,67 @@ report_linked_worktree() {
     printf '%s\n' "$dirty" | head -10 | sed 's/^/harness:   /'
   fi
   return 0
+}
+
+# harness bootstrap — 配布物の無い linked worktree に、main worktree に入っている配布物を写す（決定 0019）。
+# 外部の worktree 管理ツールが worktree を作ってすぐ agent を起動すると、gitignore した配布物（スキル・CLI・
+# push の関門）が無いまま始まる。SessionStart の案内は model の文脈に入るだけで、最初の指示が別の作業だと
+# 読まれない（導入先、2026-12-06）。そこで SessionStart hook（コミットされた .claude/settings.json）が
+# main worktree の CLI でこれを呼ぶ。source には触らない（ネットワークに出ない）。
+# 写すのは、main に入っている版（.harness/installed）がこの worktree の manifest の source_commit と同じで、
+# manifest の managed / generated がすべて main 側でハッシュどおりのときだけ（版違い・手直しを持ち込まない）。
+# 標準出力には SessionStart hook の JSON を 1 つだけ出す。写せなかったときも理由と直し方を出して 0 で終わる。
+cmd_bootstrap() {
+  ROOT="$(project_root)"
+  [ $# -eq 0 ] || die "unknown option: ${1}（bootstrap は引数を取らない）"
+  local main pin here fix p s o h sh n=0 bad="" list ctx
+  main="$(linked_worktree_main)"
+  [ -n "$main" ] || die "bootstrap は linked worktree（git worktree add で作った作業ツリー）で main worktree の CLI から使う。ここでは harness install を回す"
+  [ -f "$(manifest_path)" ] || die "未導入（$MANIFEST_REL が無い）"
+  fix="bash \"$main/.harness/bin/harness\" install"
+  pin="$(manifest_get source_commit)"
+  here="$(tr -d '\r\n' <"$main/$INSTALLED_REL" 2>/dev/null || true)"
+  if [ -z "$pin" ] || [ "$pin" != "$here" ]; then
+    bootstrap_json "[harness] この worktree には配布物（スキル・CLI・push の関門）が無い。main worktree に入っている版（${here:-不明}）がこの worktree の固定（${pin:-無し}）と違うので写さなかった。直し方: $fix"
+    return 0
+  fi
+  list="$(mktemp)"
+  while IFS=$'\t' read -r p s o h sh; do
+    case "$o" in managed|generated) ;; *) continue;; esac
+    if [ ! -f "$main/$p" ] || [ "$(hash_of "$main/$p")" != "$h" ]; then bad="${bad} ${p}"; continue; fi
+    printf '%s\n' "$p" >>"$list"
+  done <<<"$(manifest_entries)"
+  if [ -n "$bad" ]; then
+    rm -f "$list"
+    bootstrap_json "[harness] この worktree には配布物（スキル・CLI・push の関門）が無い。main worktree の次のファイルが固定した版と違う（手で直したか欠けている）ので写さなかった:${bad}。直し方: $fix"
+    return 0
+  fi
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    mkdir -p "$ROOT/$(dirname "$p")" && cp -p "$main/$p" "$ROOT/$p" && n=$((n + 1))
+  done <"$list"
+  rm -f "$list"
+  write_installed "$pin"
+  ctx=""
+  [ -f "$ROOT/.harness/scripts/session-start.sh" ] && ctx="$(cd "$ROOT" && bash .harness/scripts/session-start.sh 2>/dev/null)"
+  bootstrap_json "[harness] 配布物が無かったので main worktree から ${n} 件を写した（版 ${pin}。ネットワークは使っていない）。スキルが一覧に無ければ /reload-skills" "$ctx" reload
+}
+
+# SessionStart hook の JSON を 1 つ出す。systemMessage は利用者に見え、additionalContext は model の文脈に入る。
+bootstrap_json() { # <systemMessage> [<additionalContext>] [reload]
+  local ctx="${2:-$1}" extra=""
+  [ "${3:-}" = reload ] && extra=', "reloadSkills": true'
+  printf '{"systemMessage": "%s", "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "%s"%s}}\n' \
+    "$(json_str "$1")" "$(json_str "$ctx")" "$extra"
+}
+
+# JSON の文字列の中身に直す（改行・タブ・引用符・バックスラッシュ）。json_esc は改行を扱わない。
+json_str() { # string
+  # バックスラッシュと引用符は sed で（bash 3.2 と 4.3+ で ${s//pat/rep} の引用符とバックスラッシュの扱いが違う）
+  local s bs='\' nl=$'\n' tab=$'\t' cr=$'\r'
+  s="$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+  s="${s//$cr/}"; s="${s//$tab/${bs}t}"; s="${s//$nl/${bs}n}"
+  printf '%s' "$s"
 }
 
 cmd_status() {
@@ -2202,9 +2264,9 @@ cmd_self_install() {
 usage() { # 冒頭のコメントをそのまま usage にする。標準入力から実行中は読み出せないので短縮版を出す
   local src="${BASH_SOURCE[0]:-}"
   if [ -n "$src" ] && [ -f "$src" ]; then
-    sed -n '2,19p' "$src" | sed 's/^# \{0,1\}//'
+    sed -n '2,20p' "$src" | sed 's/^# \{0,1\}//'
   else
-    echo "harness <init|update|install|status|diff|upstream|check|gc|doctor|task|eta|self-install|version>"
+    echo "harness <init|update|install|bootstrap|status|diff|upstream|check|gc|doctor|task|eta|self-install|version>"
     echo "  標準入力から実行中のため詳しい usage を読み出せない。clone した bin/harness か、導入済みプロジェクトの .harness/bin/harness から実行する。"
   fi
 }
@@ -2213,7 +2275,7 @@ usage() { # 冒頭のコメントをそのまま usage にする。標準入力�
 maybe_delegate() {
   local cmd="${1:-}"
   # install は同梱コピーへ委譲しない（固定された版の CLI を source から取り出して使う。cmd_install）
-  case "$cmd" in init|install|self-install|version|--version|-v|""|help|-h|--help) return 0;; esac
+  case "$cmd" in init|install|bootstrap|self-install|version|--version|-v|""|help|-h|--help) return 0;; esac
   # update の再実行（reexec_if_vendored）で来たときは、同梱コピーと同じ内容であることを
   # 再実行の前に確かめてある。同じ判定をもう一度やらない（same_script は git を 2 回起動する。
   # update 1 回で 3 回呼ばれていた分が、この行と VENDORED_SAME で 1 回になる。実測 2026-09-21）。
@@ -2248,6 +2310,7 @@ if [ "$HARNESS_SOURCED" = 0 ]; then
     self-install) shift; cmd_self_install "$@";;
     update)   shift; cmd_update "$@";;
     install)  shift; cmd_install "$@";;
+    bootstrap) shift; cmd_bootstrap "$@";;
     status)   shift; cmd_status "$@";;
     diff)     shift; cmd_diff "$@";;
     upstream) shift; cmd_upstream "$@";;
