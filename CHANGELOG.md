@@ -3,6 +3,14 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.5.1] - 2026-12-08
+
+- 修正: **main worktree の `CLAUDE.md` が linked worktree の manifest の記録と違うと、`harness bootstrap`（SessionStart hook）が何も写さなかった**。`CLAUDE.md` は managed だがコミットされるファイルで（install も gitignore に載せない）、worktree には checkout で来ている。それを main から写す配布物として数え、main 側のハッシュと比べていたので、main で `CLAUDE.md` を直す（`harness update` が雛形に入れ替える場合を含む）と、それより前に分かれた worktree が全部「main worktree の次のファイルが固定した版と違う: CLAUDE.md」で止まった（導入先、2026-12-08）。bootstrap は `CLAUDE.md` を main と比べない。worktree の `CLAUDE.md` は checkout したものが残る（コミットしていない導入先で worktree に無いときだけ、main のものを写す）。
+- 回帰: `tests/lockfile.sh` の L19 に、main の `CLAUDE.md` を直した状態で写せること、worktree の `CLAUDE.md` を上書きしないこと、worktree に無ければ写すことを足した。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（コミットに出るのは `.harness/manifest.json`）。
+  2. 効くのは、2.5.1 の manifest をコミットした後に作る worktree。それより前に分かれた worktree は、bootstrap の版の確認（main に入っている版と worktree の manifest の固定が同じか）で止まるので、その worktree で一度だけ `bash <main worktree>/.harness/bin/harness install` を回す（SessionStart の案内に出る直し方と同じ）。
+
 ## [2.5.0] - 2026-12-07
 
 - 追加: **配布物の無い linked worktree を Claude Code で開くと、SessionStart hook が main worktree から同じ版の配布物を写す**（[決定 0019](docs/decisions/0019-bootstrap-worktree-from-main.md)。新しいサブコマンド `harness bootstrap`）。外部の worktree 管理ツールが worktree を作ってすぐ agent を起動すると、スキル・CLI・push の関門が無いまま始まっていた。SessionStart の案内は model の文脈に入るだけで、最初の指示が別の作業だと読まれなかった（導入先、2026-12-06）。写すのは、main に入っている版がこの worktree の manifest の固定と同じで、main 側のファイルがすべて manifest のハッシュどおりのときだけ。source には触らない（ネットワークに出ない）。写したら `reloadSkills` でその session にスキルを拾わせる。

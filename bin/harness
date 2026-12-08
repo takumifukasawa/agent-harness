@@ -1101,6 +1101,13 @@ cmd_bootstrap() {
   list="$(mktemp)"
   while IFS=$'\t' read -r p s o h sh; do
     case "$o" in managed|generated) ;; *) continue;; esac
+    # CLAUDE.md は managed だがコミットされる（install も gitignore に載せない）。worktree には checkout で
+    # 来ているので main 側の中身とは比べない（main で直すと、古い worktree が全部止まっていた）。コミットして
+    # いない導入先で worktree に無いときだけ、main のものを写す（無いと Claude Code が AGENTS.md を読まない）
+    if [ "$p" = "CLAUDE.md" ]; then
+      [ -f "$ROOT/$p" ] || [ ! -f "$main/$p" ] || printf '%s\n' "$p" >>"$list"
+      continue
+    fi
     if [ ! -f "$main/$p" ] || [ "$(hash_of "$main/$p")" != "$h" ]; then bad="${bad} ${p}"; continue; fi
     printf '%s\n' "$p" >>"$list"
   done <<<"$(manifest_entries)"

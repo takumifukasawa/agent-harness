@@ -497,6 +497,23 @@ L19() {
   [ ! -f "$W3/.harness/bin/harness" ] || errors+=("版が違うのに写した")
   printf '%s\n' "$OUT" | grep -q 'deadbeef' || errors+=("main に入っている版を言わない")
   cp "$WORK/l19.installed" "$C/.harness/installed"
+  # main で CLAUDE.md を直してあっても（コミットされるファイル。update が雛形に入れ替えることもある）写す。
+  # worktree の CLAUDE.md は checkout したものを残す（2.5.0 まで、main との食い違いで全部止まっていた）
+  local W6="$WORK/l19-wt6" keep
+  g -C "$C" worktree add -q "$W6" -b l19-6 >/dev/null 2>&1
+  keep="$(cat "$C/CLAUDE.md")"
+  printf '\n# project note on main\n' >>"$C/CLAUDE.md"
+  OUT="$(cd "$W6" && bash "$C/.harness/bin/harness" bootstrap 2>&1)"
+  [ -f "$W6/.harness/bin/harness" ] || errors+=("main の CLAUDE.md が違うと写さない: $OUT")
+  grep -q 'project note on main' "$W6/CLAUDE.md" && errors+=("worktree の CLAUDE.md を main の中身で上書きした")
+  [ -z "$(git -C "$W6" status --porcelain)" ] || errors+=("CLAUDE.md の件で写した後に差分がある: $(git -C "$W6" status --porcelain | tr '\n' ' ')")
+  printf '%s\n' "$keep" >"$C/CLAUDE.md"
+  # CLAUDE.md をコミットしていない導入先では、worktree に無いので main のものを写す
+  local W7="$WORK/l19-wt7"
+  g -C "$C" worktree add -q "$W7" -b l19-7 >/dev/null 2>&1
+  rm -f "$W7/CLAUDE.md"
+  OUT="$(cd "$W7" && bash "$C/.harness/bin/harness" bootstrap 2>&1)"
+  cmp -s "$C/CLAUDE.md" "$W7/CLAUDE.md" || errors+=("worktree に CLAUDE.md が無いのに main から写さない: $OUT")
   # main worktree そのものでは使えない
   OUT="$(cd "$C" && bash "$C/.harness/bin/harness" bootstrap 2>&1)"; CODE=$?
   [ "$CODE" != 0 ] || errors+=("main worktree で bootstrap が成功した")
