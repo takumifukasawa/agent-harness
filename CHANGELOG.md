@@ -5,11 +5,11 @@ semver: managed ファイルの移動・マーカー形式変更は major、ル�
 
 ## [2.5.1] - 2026-12-08
 
-- 修正: **main worktree の `CLAUDE.md` が linked worktree の manifest の記録と違うと、`harness bootstrap`（SessionStart hook）が何も写さなかった**。`CLAUDE.md` は managed だがコミットされるファイルで（install も gitignore に載せない）、worktree には checkout で来ている。それを main から写す配布物として数え、main 側のハッシュと比べていたので、main で `CLAUDE.md` を直す（`harness update` が雛形に入れ替える場合を含む）と、それより前に分かれた worktree が全部「main worktree の次のファイルが固定した版と違う: CLAUDE.md」で止まった（導入先、2026-12-08）。bootstrap は `CLAUDE.md` を写さず、比べもしない。worktree の `CLAUDE.md` は checkout したものが残る。
-- 回帰: `tests/lockfile.sh` の L19 に、main の `CLAUDE.md` を直した状態で写せることと、worktree の `CLAUDE.md` を上書きしないことを足した。
+- 修正: **main worktree の `CLAUDE.md` が linked worktree の manifest の記録と違うと、`harness bootstrap`（SessionStart hook）が何も写さなかった**。`CLAUDE.md` は managed だがコミットされるファイルで（install も gitignore に載せない）、worktree には checkout で来ている。それを main から写す配布物として数え、main 側のハッシュと比べていたので、main で `CLAUDE.md` を直す（`harness update` が雛形に入れ替える場合を含む）と、それより前に分かれた worktree が全部「main worktree の次のファイルが固定した版と違う: CLAUDE.md」で止まった（導入先、2026-12-08）。bootstrap は `CLAUDE.md` を main と比べない。worktree の `CLAUDE.md` は checkout したものが残る（コミットしていない導入先で worktree に無いときだけ、main のものを写す）。
+- 回帰: `tests/lockfile.sh` の L19 に、main の `CLAUDE.md` を直した状態で写せること、worktree の `CLAUDE.md` を上書きしないこと、worktree に無ければ写すことを足した。
 - **プロジェクト側で必要な作業**:
   1. `bash .harness/bin/harness update`（コミットに出るのは `.harness/manifest.json`）。
-  2. 効くのは、main worktree を 2.5.1 にした後で SessionStart が走る worktree。bootstrap は main worktree の CLI で動くので、worktree のブランチが古い manifest のままでも、main を上げれば効く。
+  2. 効くのは、2.5.1 の manifest をコミットした後に作る worktree。それより前に分かれた worktree は、bootstrap の版の確認（main に入っている版と worktree の manifest の固定が同じか）で止まるので、その worktree で一度だけ `bash <main worktree>/.harness/bin/harness install` を回す（SessionStart の案内に出る直し方と同じ）。
 
 ## [2.5.0] - 2026-12-07
 
