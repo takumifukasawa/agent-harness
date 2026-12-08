@@ -1101,6 +1101,9 @@ cmd_bootstrap() {
   list="$(mktemp)"
   while IFS=$'\t' read -r p s o h sh; do
     case "$o" in managed|generated) ;; *) continue;; esac
+    # CLAUDE.md は managed だがコミットされる（install も gitignore に載せない）。worktree には checkout で
+    # 来ているので写さないし、main 側の中身とも比べない（main で直すと、古い worktree が全部止まっていた）。
+    [ "$p" = "CLAUDE.md" ] && continue
     if [ ! -f "$main/$p" ] || [ "$(hash_of "$main/$p")" != "$h" ]; then bad="${bad} ${p}"; continue; fi
     printf '%s\n' "$p" >>"$list"
   done <<<"$(manifest_entries)"
