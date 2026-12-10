@@ -51,6 +51,8 @@ check on "bin/ harness/ VERSION CHANGELOG.md .gitattributes tests/source-cache.s
 check on "bin/ harness/ VERSION CHANGELOG.md .gitattributes tests/lockfile.sh" "lockfile scenarios"          "bash tests/lockfile.sh"
 # SessionStart の出力は NEXT の見出しだけ（2.5.2。/clear・compact・resume のたびに文脈に入るので短く保つ）。
 check on "harness/scripts/session-start.sh tests/session-start.sh" "session-start output is short"  "bash tests/session-start.sh"
+# 自動 update（2.7.0。決定 0021）: session の開始時に push 済みの新版へ上げる・途中は知らせるだけ・止める条件。
+check on "bin/harness harness/adapters/claude/settings.fragment.json tests/autoupdate.sh" "autoupdate scenarios"  "bash tests/autoupdate.sh"
 # push の前にセキュリティレビューの結果を確かめる関門（1.2.0。決定 0014）
 check on "harness/adapters/claude/push-gate.sh tests/push-gate.sh" "push gate scenarios"         "bash tests/push-gate.sh"
 # 公開してはいけないもの（パス・メールアドレス・トークン・非公開リンク。固有名は一覧があれば）を stage した差分で止める。
