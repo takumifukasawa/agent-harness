@@ -9,6 +9,8 @@
       "spec_refs": ["docs/spec/<file>.md#<section>"],
       "rules": ["<path>/AGENTS.md"],
       "files_scope": [],
+      "test_scope": {"paths": [], "tests": [], "note": ""},
+      "_test_scope_doc": "任意。このタスクが変える範囲（paths: パスのグロブ。* は / もまたぐ、末尾 / はその下全部、**/ は 0 段にも合う）と、それを確かめる検査（tests: テストのパスか checks.sh の表示名。任意）。orchestrator がタスク分解で書く。harness task start <id> [--worktree <dir>] がタスクを走らせる作業ツリーの .harness/state/task-scope.json に写し、harness check --since が検査に HARNESS_TASK_SCOPE で渡して、paths の外の変更を WARN で言う（docs/spec/task-test-scope.md）。使わないならキーごと消す。",
       "depends_on": [],
       "start_commit": null,
       "_start_commit_doc": "タスクを始めたときの git rev-parse HEAD。orchestrator が in_progress にするときに書き、再試行でも変えない。実装役と orchestrator の harness check --since に渡す（タスクの分だけを検査する。1.11.0）。",

@@ -17,6 +17,9 @@
 #            代わりに「<コマンド> <変わったファイル…>」を回す（vitest related / jest --findRelatedTests など、関係する
 #            テストだけを選ぶコマンド）。消したファイルがあるときは選び損ねうるので本来のコマンドを回す。
 #            フルの検査の記録は残さない（完了の判定の最後と push の前は --full）。
+#            作業ツリーに .harness/state/task-scope.json（harness task start が書くタスクの範囲）があれば、検査に
+#            HARNESS_TASK_SCOPE=<その絶対パス> を渡し、paths の外の変更を `WARN out of scope: <file>` で言う（2.6.0。
+#            落とさない・検査の選び方は広げない。docs/spec/task-test-scope.md）。
 #   --since auto: 起点を自分で求める（2.1.0）。既定ブランチ以外のブランチ（と切り離した HEAD）では既定ブランチ
 #            から分かれた点（git merge-base）。既定ブランチの上では、上流があれば上流との分かれた点、無ければ HEAD
 #            （コミットしていない変更だけ。上流と共通の履歴が無いときも HEAD）。既定ブランチは origin/HEAD → main → master の順に探し、
@@ -235,6 +238,113 @@ elif [ "$FULL" = 0 ] && [ "$FAST" = 0 ] && [ -z "$ONLY" ]; then
     if printf '%s\n' "$CHANGED" | grep -qxF '.harness/checks.sh'; then CHANGED_MODE=0; fi   # 検査の登録が変われば全部
   fi
 fi
+# ---- タスクの範囲（test_scope。docs/spec/task-test-scope.md。決定 0020）----
+# harness task start <id> が、タスクを走らせる作業ツリーに .harness/state/task-scope.json を書く
+# （{"task": "T03", "paths": [<グロブ>…], "tests": […], "note": "…"}）。--since のときだけ使う:
+#   (a) 検査に HARNESS_TASK_SCOPE=<そのファイルの絶対パス> を渡す。プロジェクトの「変わったファイル → 回すテスト」の
+#       hook が、差分から選んだものに宣言した範囲のテストを足す（和を取る）ため。harness 自身は検査の選び方を変えない。
+#   (b) 変わったファイルのうち paths に合わないものを `WARN out of scope: <file>` で言う。落とさない。全部に広げもしない。
+# --full / --fast / 既定の検査では渡さない（外から来た HARNESS_TASK_SCOPE も消す。--full を範囲で絞らせない）。
+unset HARNESS_TASK_SCOPE
+SCOPE_FILE="$ROOT/.harness/state/task-scope.json"
+SCOPE_TASK=""; SCOPE_PATHS=""; SCOPE_OUT_N=0; SCOPE_STATE=""
+# JSON オブジェクトのファイルの、最上位の key の文字列（配列なら要素の文字列を 1 行ずつ）を出す。jq / node を前提にしない。
+# bin/harness の json_top_strings と同じ読み方（互いを source しないので複製している。直すときは両方）。
+# 終了コード: 0 = 出した（空の配列なら何も出さない） / 1 = key が無いか、文字列でも配列でもない / 2 = 壊れている。
+scope_strings() { # file key
+  awk -v want="$2" '
+    { buf = buf $0 "\n" }
+    function unesc(s,    o, j, ch) {
+      o = ""
+      for (j = 1; j <= length(s); j++) {
+        ch = substr(s, j, 1)
+        if (ch == "\\" && j < length(s)) { j++; ch = substr(s, j, 1); if (ch == "n") ch = "\n"; else if (ch == "t") ch = "\t" }
+        o = o ch
+      }
+      return o
+    }
+    END {
+      n = length(buf); d = 0; instr = 0; esc = 0; state = 1
+      for (i = 1; i <= n; i++) {
+        c = substr(buf, i, 1)
+        if (instr) {
+          if (esc) { str = str c; esc = 0; continue }
+          if (c == "\\") { esc = 1; str = str c; continue }
+          if (c != "\"") { str = str c; continue }
+          instr = 0
+          if (typ[d] == "{" && expk[d]) { key[d] = str; expk[d] = 0 }
+          else if (d == 1 && key[1] == want && pending) { print unesc(str); state = 0; pending = 0 }
+          else if (d == 2 && typ[1] == "{" && key[1] == want && typ[2] == "[") { print unesc(str) }
+          continue
+        }
+        if (c ~ /[ \t\r\n]/) continue
+        if (d == 1 && pending && c != "\"") { pending = 0; if (c == "[") state = 0 }
+        if (c == "\"") { instr = 1; str = ""; continue }
+        if (c == ":") { if (d == 1 && key[1] == want) pending = 1; continue }
+        if (c == ",") { if (typ[d] == "{") expk[d] = 1; continue }
+        if (c == "{" || c == "[") { d++; typ[d] = c; expk[d] = (c == "{"); key[d] = ""; continue }
+        if (c == "}" || c == "]") { d--; continue }
+      }
+      if (instr || d != 0) exit 2
+      exit state
+    }
+  ' "$1"
+}
+# paths のグロブに合うか。on と同じく `*` は / もまたぐ。末尾 / はその下全部、ディレクトリ名だけならその下も合う
+# （グロブを含んでいても。src/**/dir は src/a/dir/f.ts に合う）。`**/` は 0 段のディレクトリにも合う
+# （src/**/x.ts は src/x.ts に、src/**/dir/ は src/dir/f.ts にも合う）。先頭の ./ は落とす。
+in_scope() { # <ファイル>   SCOPE_PATHS（1 行 1 グロブ）と照らす
+  local f="$1" p q z s dir
+  while IFS= read -r p; do
+    p="${p#./}"
+    [ -n "$p" ] || continue
+    dir=0; case "$p" in */) dir=1; p="${p%/}" ;; esac
+    # `/**/` を `/` に詰めた形（0 段）。${p//…/…} は bash 3.2 だと置換後の文字列にバックスラッシュが残るので使わない。
+    z=""; s="$p"
+    while case "$s" in */\*\*/*) true ;; *) false ;; esac; do z="$z${s%%/\*\*/*}/"; s="${s#*/\*\*/}"; done
+    z="$z$s"
+    for q in "$p" "$z" "${p#\*\*/}" "${z#\*\*/}"; do
+      [ -n "$q" ] || continue
+      # クォートしない: その下を照らす分岐でも、グロブをグロブとして効かせる。
+      # shellcheck disable=SC2254
+      if [ "$dir" = 1 ]; then
+        case "$f" in $q/*) return 0 ;; esac
+      else
+        case "$f" in $q|$q/*) return 0 ;; esac
+      fi
+    done
+  done <<EOF_SCOPE
+$SCOPE_PATHS
+EOF_SCOPE
+  return 1
+}
+if [ -n "$SINCE" ] && [ -f "$SCOPE_FILE" ]; then
+  src=0; SCOPE_PATHS="$(scope_strings "$SCOPE_FILE" paths)" || src=$?
+  SCOPE_TASK="$(scope_strings "$SCOPE_FILE" task 2>/dev/null | head -1)"
+  if [ "$src" != 0 ]; then
+    SCOPE_STATE=unreadable
+    echo "WARN .harness/state/task-scope.json を読めない（JSON が閉じていないか、paths が文字列の配列ではない）。範囲の判定はせず、検査にも渡さない。"
+    echo "  直し方: {\"task\": \"<id>\", \"paths\": [\"src/x/**\"], \"tests\": [], \"note\": \"\"} の形に直す（docs/spec/task-test-scope.md）。"
+  elif [ -z "$SCOPE_PATHS" ]; then
+    SCOPE_STATE=empty
+    echo "harness check: .harness/state/task-scope.json（${SCOPE_TASK:-不明}）の paths が空。範囲の外の判定はしない。"
+  else
+    SCOPE_STATE=ok
+    [ "$CHANGED_MODE" = 1 ] && export HARNESS_TASK_SCOPE="$SCOPE_FILE"
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      in_scope "$f" && continue
+      SCOPE_OUT_N=$((SCOPE_OUT_N + 1))
+      echo "WARN out of scope: $f"
+    done <<EOF_SCOPE_CHANGED
+$CHANGED
+EOF_SCOPE_CHANGED
+    if [ "$SCOPE_OUT_N" -gt 0 ]; then
+      echo "  上の ${SCOPE_OUT_N} 件は、タスク（${SCOPE_TASK:-不明}）が宣言した範囲（.harness/state/task-scope.json の paths）の外。"
+      echo "  意図した変更なら paths に足して報告に理由を書く。意図していなければ戻す。検査の選び方はこれで広げていない。"
+    fi
+  fi
+fi
 affected() { # <パス…（空白区切り。末尾 / はその下全部、* などのグロブ可）>
   local f p pats
   [ -n "$CHANGED" ] || return 1
@@ -242,9 +352,11 @@ affected() { # <パス…（空白区切り。末尾 / はその下全部、* �
   [ "${#pats[@]}" -gt 0 ] || return 1   # bash 3.2 は空の配列を "${pats[@]}" で展開すると set -u で落ちる
   while IFS= read -r f; do
     for p in "${pats[@]}"; do
-      case "$p" in */) case "$f" in "$p"*) return 0 ;; esac ;; esac
+      # クォートしない: 末尾 / やその下を照らす分岐でも、グロブをグロブとして効かせる（2.6.0。src/**/dir/ が src/a/dir/f に合う）。
       # shellcheck disable=SC2254
-      case "$f" in $p|"$p"/*) return 0 ;; esac
+      case "$p" in */) case "$f" in $p*) return 0 ;; esac ;; esac
+      # shellcheck disable=SC2254
+      case "$f" in $p|$p/*) return 0 ;; esac
     done
   done <<EOF_CHANGED
 $CHANGED
@@ -378,6 +490,9 @@ if [ "$CHANGED_MODE" = 1 ] && [ -n "$SINCE" ]; then
   echo "  ${SINCE}${SINCE_NOTE:+（--since auto: ${SINCE_NOTE}）} からの差分に関係する検査だけ回した（変わったファイル $(printf '%s' "$CHANGED" | awk 'NF' | wc -l | tr -d ' ') 件。飛ばした検査 ${unaffected} 件。関係するテストだけ選んだ検査 ${related_n} 件）。"
   [ "$DELETED" = 1 ] && echo "  消したファイルがあるので、related を書いた検査も本来のコマンドで回した。"
   echo "  タスク単位の軽い検査。import をたどらない影響（文言・CSS・設定）は拾えないので、最終レビューの前と push の前に harness check --full を回す。"
+  if [ "$SCOPE_STATE" = ok ]; then
+    echo "  タスクの範囲（${SCOPE_TASK:-不明}）: 範囲の外の変更 ${SCOPE_OUT_N} 件（WARN。落とさない）。検査に HARNESS_TASK_SCOPE=.harness/state/task-scope.json を渡した。"
+  fi
 elif [ "$FAST" = 1 ] && { [ "$related_n" -gt 0 ] || [ "$unaffected" -gt 0 ]; }; then
   echo "  related を書いた fast の検査には、ステージしたファイルだけを渡した（渡した検査 ${related_n} 件。ステージしたファイルが無いので飛ばした検査 ${unaffected} 件）。"
 elif [ "$FAST" = 1 ] && [ "$STAGED_DELETED" = 1 ]; then
