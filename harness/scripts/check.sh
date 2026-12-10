@@ -537,9 +537,13 @@ if [ -n "$slow_fast" ]; then
 fi
 # seed の検査しか無いと pass は常に空振りする（決定 0012）。pre-commit（--fast）では毎回うるさいので出さない。
 if [ "$FAST" = 0 ] && [ "$product" -eq 0 ] && [ "$unaffected" -eq 0 ]; then
+  # 宛先はエージェント。pass に添えた注記は「エラー文の修復手順」として読まれず、登録されないまま
+  # NOTE だけが出続けうる。人に頼ませる形にもしない（頼み忘れる）。2.6.1
   echo "  NOTE: プロダクトの検査が 0 件。この pass は何も保証しない。"
-  echo "    テスト・lint・型検査など「緑なら完了」と言えるコマンドを .harness/checks.sh に"
-  echo "    check \"<表示名>\" \"<コマンド>\" の形で登録する（例は同ファイル冒頭のコメント）。"
+  echo "    エージェントへ: このタスクの完了報告の前に、プロジェクトのテスト・lint・型検査のコマンド"
+  echo "    （package.json の scripts、Makefile など）を .harness/checks.sh に check \"<表示名>\" \"<コマンド>\" の形で"
+  echo "    登録し、harness check でこの NOTE が消えたことを確かめる（例は同ファイル冒頭のコメント）。確認は求めない。"
+  echo "    テスト基盤が無ければ登録も導入もせず、完了報告に 1 行書く。"
 fi
 [ -n "$STALE_MSG" ] && echo "  $STALE_MSG"
 if [ "$fail" -gt 0 ]; then

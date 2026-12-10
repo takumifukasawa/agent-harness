@@ -61,5 +61,13 @@ if ! printf '%s\n' "$out" | grep -q 'NOTE: プロダクトの検査が 0 件'; t
   echo "  harness/checks.seed.sh の検査名と、harness/scripts/check.sh の case にある seed の検査名を揃える。"
   exit 1
 fi
+# NOTE はエージェント宛てに、登録まで自分でやるよう言う（2.6.1。人に頼ませると頼み忘れる）。
+if ! printf '%s\n' "$out" | grep -q 'エージェントへ: このタスクの完了報告の前に'; then
+  echo "$out"
+  echo
+  echo "tests/seed.sh: 「プロダクトの検査が 0 件」の NOTE が、エージェントに登録を指示していない。"
+  echo "  harness/scripts/check.sh の NOTE の文面に「エージェントへ: このタスクの完了報告の前に…」を戻す。"
+  exit 1
+fi
 
 echo "tests/seed.sh: pass（seed の検査 $n 件が init 直後のプロジェクトで通り、NOTE も出る）"
