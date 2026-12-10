@@ -11,7 +11,8 @@
 #   harness check  [--fast]
 #   harness gc     [--days N] [--strict]  # docs の腐敗検知
 #   harness doctor                        # 環境と導入状態の診断
-#   harness task   start|done <id>        # 所要時間の記録。id はタスクでもレビューでもよい（docs/spec/task-timing.md）
+#   harness task   start|done <id> [--worktree <dir>]  # 所要時間の記録（docs/spec/task-timing.md）。start は
+#                                         # タスクの test_scope を <dir>（既定はここ）の .harness/state/task-scope.json に書く（docs/spec/task-test-scope.md）
 #   harness eta    [--json]               # 進捗と残り時間の推定を出す（docs/spec/task-timing.md）
 #   harness self-install [--dir <dir>]   # `harness` を PATH に置く（Windows は harness.cmd も）
 #   harness version
@@ -1535,7 +1536,172 @@ ensure_task_state() { # state_dir stages
   fi
 }
 
-# harness task <start|done> <id>
+# ---------------------------------------------------------------- task test scope（docs/spec/task-test-scope.md）
+# stages.json のタスクに test_scope（そのタスクが変える範囲 paths と、確かめる検査 tests）があれば、
+# `harness task start <id>` がタスクを走らせる作業ツリーに .harness/state/task-scope.json を書く
+# （stages.json は gitignore なので worktree には無い。決定 0020）。`harness check --since` がそれを読み、
+# 検査に HARNESS_TASK_SCOPE で渡し、paths の外の変更を WARN で言う。
+#
+# jq / node を前提にしないので、JSON は awk で 1 文字ずつ読む（文字列の中の括弧とエスケープを数えない）。
+# 書式（圧縮 1 行・展開）を問わない。tasks_extract の depth 方式と同じ考え方を、値の取り出しまで広げたもの。
+
+# stages.json の tasks[] のうち id が一致する要素の key の値を、そのままの文字列で出す。
+# 終了コード: 0 = 出した / 1 = そのタスクか key が無い / 2 = JSON として閉じていない（壊れている）。
+json_task_value() { # stages_file id key
+  awk -v want_id="$2" -v want_key="$3" '
+    { buf = buf $0 "\n" }
+    function in_task() { return d == 3 && typ[1] == "{" && key[1] == "tasks" && typ[2] == "[" && typ[3] == "{" }
+    function close_value(i,    v) {
+      if (cap) { v = substr(buf, vstart, i - vstart); sub(/[ \t\r\n]+$/, "", v); val = v; got = 1; cap = 0 }
+    }
+    END {
+      n = length(buf); d = 0; instr = 0; esc = 0; found = 0
+      for (i = 1; i <= n; i++) {
+        c = substr(buf, i, 1)
+        if (instr) {
+          if (esc) { str = str c; esc = 0; continue }
+          if (c == "\\") { esc = 1; str = str c; continue }
+          if (c != "\"") { str = str c; continue }
+          instr = 0
+          if (typ[d] == "{" && expk[d]) { key[d] = str; expk[d] = 0 }
+          else if (in_task() && key[3] == "id") { curid = str }
+          continue
+        }
+        if (c ~ /[ \t\r\n]/) continue
+        if (in_task() && expv[3]) { expv[3] = 0; if (key[3] == want_key) { cap = 1; vstart = i } }
+        if (c == "\"") { instr = 1; str = ""; continue }
+        if (c == ":") { expv[d] = 1; continue }
+        if (c == ",") { if (in_task()) close_value(i); if (typ[d] == "{") expk[d] = 1; continue }
+        if (c == "{" || c == "[") { d++; typ[d] = c; expk[d] = (c == "{"); expv[d] = 0; key[d] = ""; continue }
+        if (c == "}" || c == "]") {
+          if (in_task() && c == "}") {
+            close_value(i)
+            if (curid == want_id && got && !found) { print val; found = 1 }
+            curid = ""; got = 0
+          }
+          d--; continue
+        }
+      }
+      if (instr || d != 0) exit 2
+      exit (found ? 0 : 1)
+    }
+  ' "$1"
+}
+
+# JSON オブジェクトのファイルの、最上位の key の文字列（配列なら要素の文字列を 1 行ずつ）を出す。
+# check.sh の scope_strings と同じ読み方（ペイロードの 2 つのスクリプトは互いを source しないので複製している）。
+# 終了コード: 0 = 出した（空の配列なら何も出さない） / 1 = key が無いか、文字列でも配列でもない / 2 = 壊れている。
+json_top_strings() { # file key
+  awk -v want="$2" '
+    { buf = buf $0 "\n" }
+    function unesc(s,    o, j, ch) {
+      o = ""
+      for (j = 1; j <= length(s); j++) {
+        ch = substr(s, j, 1)
+        if (ch == "\\" && j < length(s)) { j++; ch = substr(s, j, 1); if (ch == "n") ch = "\n"; else if (ch == "t") ch = "\t" }
+        o = o ch
+      }
+      return o
+    }
+    END {
+      n = length(buf); d = 0; instr = 0; esc = 0; state = 1
+      for (i = 1; i <= n; i++) {
+        c = substr(buf, i, 1)
+        if (instr) {
+          if (esc) { str = str c; esc = 0; continue }
+          if (c == "\\") { esc = 1; str = str c; continue }
+          if (c != "\"") { str = str c; continue }
+          instr = 0
+          if (typ[d] == "{" && expk[d]) { key[d] = str; expk[d] = 0 }
+          else if (d == 1 && key[1] == want && pending) { print unesc(str); state = 0; pending = 0 }
+          else if (d == 2 && typ[1] == "{" && key[1] == want && typ[2] == "[") { print unesc(str) }
+          continue
+        }
+        if (c ~ /[ \t\r\n]/) continue
+        if (d == 1 && pending && c != "\"") { pending = 0; if (c == "[") state = 0 }
+        if (c == "\"") { instr = 1; str = ""; continue }
+        if (c == ":") { if (d == 1 && key[1] == want) pending = 1; continue }
+        if (c == ",") { if (typ[d] == "{") expk[d] = 1; continue }
+        if (c == "{" || c == "[") { d++; typ[d] = c; expk[d] = (c == "{"); key[d] = ""; continue }
+        if (c == "}" || c == "]") { d--; continue }
+      }
+      if (instr || d != 0) exit 2
+      exit state
+    }
+  ' "$1"
+}
+
+TASK_SCOPE_REL=".harness/state/task-scope.json"
+
+# --worktree <dir> の値から、task-scope.json を置く作業ツリーの根を求める（無ければ ROOT）。
+task_scope_root() { # dir_or_empty -> 標準出力
+  local dir="$1" r
+  if [ -z "$dir" ]; then printf '%s' "$ROOT"; return 0; fi
+  [ -d "$dir" ] || die "--worktree のディレクトリ（${dir}）が無い。タスクを走らせる worktree を作ってから渡す。"
+  r="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" \
+    || die "--worktree のディレクトリ（${dir}）が git の作業ツリーではない。git worktree add で作った先を渡す。"
+  if command -v cygpath >/dev/null 2>&1; then cygpath -u "$r"; else printf '%s' "$r"; fi
+}
+
+# start: test_scope があれば書く。無ければ、前のタスクの task-scope.json を残さない（残すと次のタスクの
+# 検査が前のタスクの範囲で WARN を出し、プロジェクトの選択の hook も前の範囲を足してしまう）。
+task_scope_start() { # stages id target_root
+  local stages="$1" id="$2" root="$3" raw rc=0 file tmp inner
+  file="${root}/${TASK_SCOPE_REL}"
+  raw="$(json_task_value "$stages" "$id" test_scope)" || rc=$?
+  if [ "$rc" = 2 ]; then
+    die "${stages} を JSON として読めない（括弧か引用符が閉じていない）ので、${id} の test_scope を見られなかった。時刻は記録した。直してから harness task start ${id} をもう一度叩く（started_at は上書きされる）。"
+  fi
+  if [ "$rc" != 0 ] || [ "$raw" = "null" ]; then
+    if [ -f "$file" ]; then
+      rm -f "$file"
+      info "${id} には test_scope が無いので、前のタスクの ${TASK_SCOPE_REL} を消した。"
+    fi
+    return 0
+  fi
+  case "$raw" in
+    "{"*"}") : ;;
+    *) die "${id} の test_scope がオブジェクトではない（${raw}）。{\"paths\": [\"src/x/**\"], \"tests\": [], \"note\": \"\"} の形で書く（docs/spec/task-test-scope.md）。時刻は記録した。" ;;
+  esac
+  inner="${raw#\{}"; inner="${inner%\}}"
+  inner="${inner#"${inner%%[![:space:]]*}"}"; inner="${inner%"${inner##*[![:space:]]}"}"   # 前後の空白を落とす
+  mkdir -p "$(dirname "$file")" || die "$(dirname "$file") を作れなかった（権限を確認する）。"
+  tmp="$(mktemp)"
+  printf '{\n  "task": "%s",\n  %s\n}\n' "$id" "$inner" >"$tmp"
+  local paths; rc=0; paths="$(json_top_strings "$tmp" paths)" || rc=$?
+  if [ "$rc" != 0 ]; then
+    rm -f "$tmp"
+    die "${id} の test_scope に paths（変える範囲のグロブの配列）が無い。{\"paths\": [\"src/x/**\"]} の形で足す（docs/spec/task-test-scope.md）。時刻は記録した。直してから harness task start ${id} をもう一度叩く。"
+  fi
+  if [ -z "$paths" ]; then
+    # 雛形のまま（paths: []）。範囲を宣言していないのと同じに扱い、前のタスクのファイルも残さない。
+    rm -f "$tmp" "$file"
+    info "${id} の test_scope の paths が空なので、${TASK_SCOPE_REL} は書かなかった（範囲の外の判定はしない）。"
+    return 0
+  fi
+  mv "$tmp" "$file"
+  info "${id} の test_scope を ${TASK_SCOPE_REL} に書いた（${root}。harness check --since が読む。範囲が広がったら実装役がこのファイルを直し、報告に理由を書く）。"
+  if ! git -C "$root" check-ignore -q "$TASK_SCOPE_REL" 2>/dev/null; then
+    info "注意: ${TASK_SCOPE_REL} が gitignore されていない。.gitignore の管理ブロック（.harness/state/）を harness install で戻す。コミットしない。"
+  fi
+}
+
+# done: そのタスクの task-scope.json なら消す（次の検査に残さない）。統括は消す前に、宣言と実際の差分を
+# 突き合わせ、最終の範囲をマージのコミットに 1 行で残す（task-orchestrate §2.3）。
+task_scope_done() { # id target_root
+  local id="$1" root="$2" file owner
+  file="${root}/${TASK_SCOPE_REL}"
+  [ -f "$file" ] || return 0
+  owner="$(json_top_strings "$file" task 2>/dev/null | head -1)" || owner=""
+  if [ "$owner" = "$id" ]; then
+    rm -f "$file"
+    info "${TASK_SCOPE_REL}（${id}）を消した。"
+  else
+    info "${TASK_SCOPE_REL} は ${owner:-不明} のもの（${id} ではない）なので残した。"
+  fi
+}
+
+# harness task <start|done> <id> [--worktree <dir>]
 cmd_task() {
   local sub="${1:-}"
   case "$sub" in
@@ -1545,12 +1711,23 @@ cmd_task() {
   esac
   shift
   local id="${1:-}"
-  [ -n "$id" ] || die "usage: harness task ${sub} <id>"
+  [ -n "$id" ] || die "usage: harness task ${sub} <id> [--worktree <dir>]"
+  shift
+  local wt=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --worktree) [ $# -ge 2 ] && [ -n "$2" ] || die "--worktree の後ろにタスクを走らせる作業ツリーのパスを書く"
+                  wt="$2"; shift 2 ;;
+      --worktree=*) wt="${1#--worktree=}"; shift ;;
+      *) die "知らない引数（$1）。usage: harness task ${sub} <id> [--worktree <dir>]" ;;
+    esac
+  done
   valid_timing_id "$id" || die "id に使える文字は英数字・_・.・- のみ: '${id}'"
 
   ROOT="$(project_root)"
   local state_dir="${ROOT}/.harness/state"
   local stages="${state_dir}/stages.json"
+  local scope_root; scope_root="$(task_scope_root "$wt")"
   ensure_task_state "$state_dir" "$stages"
 
   local tsv; tsv="$(mktemp)"
@@ -1599,6 +1776,13 @@ cmd_task() {
   info "task ${sub} ${id}: ${now}"
   if [ -n "$note" ]; then
     info "$note"
+  fi
+
+  # test_scope（docs/spec/task-test-scope.md）。時刻の記録の後に回す（範囲の書き損じで時刻まで落とさない）。
+  if [ "$sub" = start ]; then
+    task_scope_start "$stages" "$id" "$scope_root"
+  else
+    task_scope_done "$id" "$scope_root"
   fi
 }
 

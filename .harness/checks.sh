@@ -36,6 +36,9 @@ check on "bin/ harness/ VERSION CHANGELOG.md .gitattributes tests/gc.sh" "gc sce
 # harness task start/done の実行経路（docs/spec/task-timing.md T01）。id はタスクでもレビューでも
 # 良いこと、既存の tasks 配列を壊さないこと、state/stages.json が無い場合に黙って失敗しないことを見る。
 check on "bin/ harness/ VERSION CHANGELOG.md .gitattributes tests/task-timing.sh" "task timing scenarios"        "bash tests/task-timing.sh"
+# タスクの範囲（test_scope。docs/spec/task-test-scope.md）: task start/done が task-scope.json を書く・消すこと、
+# check --since が HARNESS_TASK_SCOPE を渡し、範囲の外を WARN で言う（落とさない・広げない）こと、グロブの端のケース。
+check on "bin/harness harness/scripts/check.sh tests/task-scope.sh" "task scope scenarios"         "bash tests/task-scope.sh"
 # harness eta の実行経路（docs/spec/task-timing.md T02）。完了数/全体数・経過時間・残りの推定
 # （幅、単純平均にしない）・レビューの固定枠・実績不足時の「不明」・記録欠けの指摘・--json を見る。
 check on "bin/ harness/ VERSION CHANGELOG.md .gitattributes tests/eta.sh" "eta scenarios"                "bash tests/eta.sh"

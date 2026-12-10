@@ -46,6 +46,7 @@ CLI は `bash .harness/bin/harness <cmd>`（以下 `harness` と略す。PATH �
    - `spec_refs`: 読ませる spec の節（`docs/spec/x.md#見出し`）。
    - `rules`: 守らせる規律ファイル（該当パスの `AGENTS.md`）。無い場合は空配列にし、指示に「規律はルート AGENTS.md のみ」と書く。
    - `files_scope`: 触ってよい範囲。
+   - `test_scope`（任意）: このタスクが変える範囲と、それを確かめる検査。`{"paths": ["src/api/**"], "tests": ["spec/api/x.spec.ts"], "note": "…"}`。`paths` はパスのグロブ（`*` は `/` もまたぐ、末尾 `/` はその下全部、`**/` は 0 段にも合う）、`tests` はテストのパスか `checks.sh` の表示名（任意）。差分だけでは「このタスクがモジュール X を変えるつもりだった」と「Y に漏れた」を見分けられないので、意図をここに書く。`harness task start` がタスクを走らせる作業ツリーに写し、`harness check --since` が検査に `HARNESS_TASK_SCOPE` で渡して `paths` の外の変更を WARN で言う（`docs/spec/task-test-scope.md`）。プロジェクトの「変わったファイル → 回すテスト」の hook はこれを読んで、差分から選んだテストに宣言した範囲のテストを足せる。
    - `depends_on`: 先に終わっていなければならないタスク id。
    - `model`: そのエージェントで有効なモデル名。設計余地あり（データモデル・状態遷移）→ 上位、決まった型で足す・テスト追加 → 下位。**Claude / Codex ともタスク単位で指定できる**（Claude はサブエージェント起動時に、Codex は `codex exec --model <MODEL>` で）。`inherit` は「起動時に指定しない」の意味で、Claude Code ではサブエージェント既定（`CLAUDE_CODE_SUBAGENT_MODEL`、未設定なら Claude Code の既定）になり、メインセッションと同じモデルになるとは限らない。**分解案をユーザーに提示するとき、この `model` も一緒に示す**（合意の対象）。
 7. **検査を用意する**: 各タスクの `acceptance` が `.harness/checks.sh` の検査で判定できるかを確認し、足りなければ検査を登録する（テスト実行、テスト件数 > 0、変更ファイルが `files_scope` 内、依存方向、フラグ OFF で既存挙動）。seed 直後の `checks.sh` にはプロダクトの検査が 0 件（`harness check` が NOTE を出す）。**このままだと検査は常に pass し、完了判定が空洞化する。**
@@ -56,7 +57,7 @@ CLI は `bash .harness/bin/harness <cmd>`（以下 `harness` と略す。PATH �
 ### 2.1 実装役を起動する
 
 まず `stages.json` の該当タスクを `status: "in_progress"`、`progress.current_task` を更新する（セッションが死んでも §0 で再開点が分かる）。初回なら `git rev-parse HEAD` をそのタスクの `start_commit` に書く（再試行では変えない）。
-**続けて `harness task start <task_id>` を叩く**（所要時間の記録。これが無いと `harness eta` が「記録が欠けている」と言う）。
+**続けて `harness task start <task_id>` を叩く**（所要時間の記録。これが無いと `harness eta` が「記録が欠けている」と言う）。タスクに `test_scope` があれば、同じコマンドが `.harness/state/task-scope.json` を書く。実装役を worktree で走らせるなら `harness task start <task_id> --worktree <その worktree>` にする（`stages.json` は gitignore なので worktree には無い。ファイルはその worktree に書く）。`test_scope` の無いタスクの start は、前のタスクのファイルを消す。
 
 **毎回新しい 1 体**。前のタスクや前の試行を担当した実装役を続けて使わない。渡すのは次の内容だけ（spec 全体・他タスク・レビューの話は渡さない）。
 
@@ -125,7 +126,9 @@ report_path: .harness/state/reports/T03.md（コミットしない。.harness/st
 2. **git**: `git log --oneline <base_commit>..HEAD` に task_id を含むコミットがあること。`git status --porcelain` が空であること（未コミットの変更を残して「done」と言われても認めない）。
 3. **状態**: 戻り値の `status` が `done`。
 
-3 点そろったら **done**: **`harness task done <task_id>` を叩き**、タスクの `status: "done"`、`progress.done` を +1、`done_summaries` に 1 行、`current_task` を依存順で次のタスクへ、`retry_count: 0`。`docs/plans/active/<slug>.md` の進捗に 1 行。**3 行で実装内容を報告してセッションを終える。** 統括のセッションは再試行の間は切らないが、タスクが完了したら切る（次のタスクに文脈を持ち越さないため）。
+**範囲の突き合わせ**（タスクに `test_scope` があるとき。判定材料ではなく記録）: `harness task done` の前に、作業ツリーの `.harness/state/task-scope.json` の `paths`（実装役が広げていればその後のもの）と、実際の差分（`git diff --name-only <start_commit>..HEAD`）を比べる。範囲の外のファイルが report に理由の無いまま残っていれば、done にせず §2.4 と同じく新しい実装役に戻させる。**マージ（または done）のコミットに最終の範囲を 1 行で残す**（例: `Test-Scope: T03 declared=src/api/** actual=src/api/**,src/shared/x.ts (x.ts は型の追加。report 参照)`）。state は gitignore で消えるので、後で選択の当たり外れを数えるにはこの行しか残らない。
+
+3 点そろったら **done**: **`harness task done <task_id>` を叩き**（worktree なら `--worktree <その worktree>`。そのタスクの `task-scope.json` を消す）、タスクの `status: "done"`、`progress.done` を +1、`done_summaries` に 1 行、`current_task` を依存順で次のタスクへ、`retry_count: 0`。`docs/plans/active/<slug>.md` の進捗に 1 行。**3 行で実装内容を報告してセッションを終える。** 統括のセッションは再試行の間は切らないが、タスクが完了したら切る（次のタスクに文脈を持ち越さないため）。
 
 ### 2.4 fail のとき
 

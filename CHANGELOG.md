@@ -3,6 +3,21 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.6.0] - 2026-12-10
+
+- 追加: **タスクが変える範囲（`stages.json` のタスクの `test_scope`）を宣言し、タスクの検査に渡す**（issue #17 の最初の段。[spec](docs/spec/task-test-scope.md)、[決定 0020](docs/decisions/0020-task-scope-file-in-worktree.md)）。`harness check --since` は差分だけから回す検査を選ぶので、プロジェクトの「差分 → テスト」の対応が対応の無いファイルで「全部」に倒れると、ほとんどのタスクの検査が全部になっていた（ある導入先で 206 タスクの 82 %）。差分だけでは「X を変えるつもりだった」と「Y に漏れた」を見分けられない。
+  - `test_scope`: `{"paths": [<グロブ>…], "tests": [<テストのパスか検査の表示名>…], "note": "…"}`（任意。`paths` の照らし方は `on` と同じで、`**/` は 0 段にも合う）。
+  - `harness task start <id> [--worktree <dir>]`: タスクに `test_scope` があれば、タスクを走らせる作業ツリーの `.harness/state/task-scope.json`（gitignore）に写す。無いタスクの start は前のタスクのファイルを消す。`harness task done <id>` はそのタスクのファイルを消す。
+  - `harness check --since`: `task-scope.json` があれば、検査に `HARNESS_TASK_SCOPE=<その絶対パス>` を渡し（プロジェクトの選択の hook が、差分から選んだテストと宣言した範囲のテストの和を取るため）、`paths` の外の変更を検査の前に `WARN out of scope: <file>` で言う。**落とさない。検査の選び方も広げない。** `--full` / `--fast` / 既定の検査では渡さない。
+- 変更（スキル・役割）: `task-orchestrate` §1.6 で統括が `test_scope` を書く、§2.1 で worktree なら `task start --worktree`、§2.3 でマージの前に宣言と実際の差分を突き合わせ、最終の範囲をマージ（または done）のコミットに 1 行で残す。`implementer` は範囲が広がったら `task-scope.json` を直し、report に理由を書く。
+- 回帰: `tests/task-scope.sh`（S1〜S15、C1〜C9）。
+- **範囲外（後の段。[計画](docs/plans/active/task-test-scope.md)）**: 範囲の外を FAIL にする設定、対応表が覆わないファイルの既定の選択、選択の hook の文書と守る規則、マージの記録の手伝い、`--full` が落ちたときのタスクの割り出し。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（コミットに出るのは `.harness/manifest.json`）。
+  2. 使うなら、タスク分解で `stages.json` のタスクに `test_scope` を書く。書かなければ今までどおり（何も変わらない）。
+  3. `docs/roles/implementer.md` は seed なので update では変わらない。使うなら、手順 4 に雛形（`harness/docs-template/roles/implementer.md`）の `task-scope.json` の項を写す（範囲が広がったら直し、report に理由を書く）。写すと `.claude/agents/implementer.md` などは次の update で作り直される。
+  4. 選択の hook（`related` のコマンドなど）で範囲を使うなら、`HARNESS_TASK_SCOPE` が指す JSON の `paths` / `tests` を読み、差分から選んだものに足す。範囲だけで絞らない（差分から選んだものは必ず残す）。
+
 ## [2.5.1] - 2026-12-08
 
 - 修正: **main worktree の `CLAUDE.md` が linked worktree の manifest の記録と違うと、`harness bootstrap`（SessionStart hook）が何も写さなかった**。`CLAUDE.md` は managed だがコミットされるファイルで（install も gitignore に載せない）、worktree には checkout で来ている。それを main から写す配布物として数え、main 側のハッシュと比べていたので、main で `CLAUDE.md` を直す（`harness update` が雛形に入れ替える場合を含む）と、それより前に分かれた worktree が全部「main worktree の次のファイルが固定した版と違う: CLAUDE.md」で止まった（導入先、2026-12-08）。bootstrap は `CLAUDE.md` を main と比べない。worktree の `CLAUDE.md` は checkout したものが残る（コミットしていない導入先で worktree に無いときだけ、main のものを写す）。
