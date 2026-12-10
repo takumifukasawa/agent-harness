@@ -2,7 +2,7 @@
   "harness_version": "2.6.0",
   "source": "https://github.com/takumifukasawa/agent-harness.git",
   "source_ref": "",
-  "source_commit": "9446575e63ada70901eb69a812797c46cb47b104",
+  "source_commit": "0f27c8b31f7dff74f600e993c511c79ff882bbe7",
   "installed_at": "2026-12-10",
   "agents": "claude,codex",
   "files": [
