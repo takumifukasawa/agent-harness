@@ -4,6 +4,21 @@
      形式は「症状 → 原因 → 対処（再発したらまず X を見る）」。日付は絶対日付。
      プロジェクト非依存のものには [harness候補] を付ける。 -->
 
+## 2026-12-10 素の PowerShell / cmd の `bash` は WSL のことがある [harness候補]
+- 症状: `harness.cmd` を PowerShell から呼ぶと `/bin/bash: D:\…\harness: No such file or directory`。Git Bash の中から `cmd //c` で試すと動くので気づきにくい。
+- 原因: Git のインストーラが PATH に足すのは `Git\cmd`（`git.exe` だけ）。`bash` は `C:\Windows\System32\bash.exe`（WSL）に解決される。Git Bash から起動した cmd は Git Bash の PATH を引き継ぐので再現しない。
+- 対処 / 再発したら: `.cmd` から bash を呼ぶときは Git Bash の `bash.exe` を自分で探す（`bin/harness` の `write_cmd_shim`）。試すときは PATH を `System32` と `Git\cmd` だけにして `cmd //c` で呼ぶ（素の PATH はレジストリの `HKLM\…\Session Manager\Environment` と `HKCU\Environment` の `Path`）。
+
+## 2026-12-10 Windows の絶対パスは `/` で始まらない（`case … in /*)` が相対と誤る） [harness候補]
+- 症状: linked worktree で `harness check` が「別の harness check が走っている」と言って永久に待つ。push の関門が `cd C:/…` の後の push を「辿れない」で止める。
+- 原因: `git rev-parse --git-path`（linked worktree）や Claude Code が渡すパスは `D:/…` の形。`case "$p" in /*)` で絶対パスを判定すると相対とみなし、前に別のパスを繋いで存在しない場所になる。
+- 対処 / 再発したら: 絶対パスの判定は `/*|[A-Za-z]:/*)` にする。`grep -n 'in /\*)' bin harness -r` で同じ形が残っていないかを見る。
+
+## 2026-12-10 Git Bash の `ln -s` はコピーになり、写した exe は DLL が無くて黙って動かない [harness候補]
+- 症状: PATH を「必要なコマンドだけをリンクした置き場」に絞るテスト（`tests/push-gate.sh` の jq 無し）が Windows でだけ落ちる。エラーは出ず、コマンドが何も出力しない。
+- 原因: MSYS の既定（`winsymlinks` 無し）では `ln -s` がファイルをコピーする。コピーした `sed.exe` などは `msys-2.0.dll` を隣にも PATH にも見つけられない。
+- 対処 / 再発したら: 写した先が `-L` でなければ、`ldd` で依存する DLL（`/c/windows/` 以外）も同じ置き場へ写す。
+
 ## 2026-09-22 統括が 1 セッションで全タスクを通すと、ハーネスが解こうとした問題をそのまま再現する [harness候補]
 - 症状: `task-orchestrate` で 2 題材（12 タスク + レビュー 8 観点 + 反証 2 体）を**ひとつの統括セッションで通した**。後半、`DESIGN.md` を読まずに「このハーネスは手順を守らせる道具ではない」と総括して外し、ユーザーに指摘されて訂正した。統括の書き戻し漏れも計 5 件レビューに拾われた。
 - 原因: `task-orchestrate` §2.3 は「統括のセッションは**再試行の間は切らない**が、**タスクが完了したら切る**（次のタスクに文脈を持ち越さないため）」と書いている。これを守らず通した結果、**`DESIGN.md` §1 が挙げる症状「1 機能が 1 つのコンテキストに収まらず、後半ほど仕様やコードを読む余地が減る」を、ハーネス自身の開発で再現**した。役割定義が禁じる「spec 本文とレビュー全文を文脈に載せない」も破っていた。

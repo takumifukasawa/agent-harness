@@ -387,6 +387,43 @@ expect_update_mid_failure() {
 scenario "U15: update が manifest.json を書く前に失敗すると、その場で残骸と未完了を案内する（no-silent-failures A3）" \
   break_update_mid_failure expect_update_mid_failure
 
+# U16. 配るファイルの順はロケールに依らない（2.7.1）。修正前は find | sort がロケールに従い、Windows の
+# en_US.UTF-8 では harness/ が harness-maintain/ より先、mac で作った manifest は逆で、update のたびに
+# manifest.json と .gitignore に並べ替えだけの差分が出た（2026-12-10、Windows 実機）。
+no_setup() { return 0; }
+expect_c_order() {
+  OUT="$(cd "$PROJ" && LC_ALL=en_US.UTF-8 bash .harness/bin/harness update 2>&1)"; CODE=$?
+  expect_code 0
+  local got want
+  # role-* は生成物で、別の段で後ろに足される。ペイロードのスキル（find | sort で並べるもの）だけを比べる
+  got="$(grep -o '"path":"\.agents/skills/[^"]*"' "$PROJ/.harness/manifest.json" | grep -v '/role-')"
+  want="$(printf '%s\n' "$got" | LC_ALL=C sort)"
+  [ "$got" = "$want" ] || errors+=("manifest のスキルの順が C ロケールの順でない: $(printf '%s' "$got" | tr '\n' ' ')")
+}
+scenario "U16: 配るファイルの順はロケールに依らない（manifest に並べ替えの差分を出さない）" no_setup expect_c_order
+
+# U17. Windows のシム（.harness/bin/harness.cmd）は Git Bash を自分で探す（2.7.1）。素の PowerShell / cmd の
+# PATH では bash が WSL（System32\bash.exe）に解決され、修正前は「D:\…\harness: No such file or directory」で
+# 動かなかった（2026-12-10、Windows 実機）。cmd.exe がある環境では素の PATH を真似て実際に呼ぶ。
+expect_cmd_shim() {
+  local f="$PROJ/.harness/bin/harness.cmd" t
+  [ -f "$f" ] || { errors+=(".harness/bin/harness.cmd が無い"); return 0; }
+  t="$(mktemp)"; tr -d '\r' <"$f" >"$t"
+  cmp -s "$f" "$t" && errors+=("harness.cmd が CRLF でない（cmd は LF だけの .cmd を読み違えることがある）")
+  rm -f "$t"
+  LC_ALL=C grep -q '[^ -~]' "$f" && errors+=("harness.cmd に ASCII 以外の文字がある（cmd はコードページで読む）")
+  grep -q 'HARNESS_BASH' "$f" || errors+=("harness.cmd が Git Bash を探していない（PATH の bash は WSL のことがある）")
+  if command -v cmd.exe >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
+    local sys gitdir
+    sys="$(cygpath -u "${SYSTEMROOT:-C:\\Windows}")/system32"; gitdir="$(dirname "$(command -v git)")"
+    OUT="$(cd "$PROJ" && env -u HARNESS_BASH PATH="$sys:$gitdir" cmd.exe //c '.harness\bin\harness.cmd version' 2>&1)"
+    expect_out '^harness \(installed\)'
+    expect_not_out 'No such file'
+  fi
+  return 0
+}
+scenario "U17: harness.cmd は Git Bash を自分で探す（PowerShell / cmd の PATH の bash は WSL のことがある）" no_setup expect_cmd_shim
+
 # ================================================================ 集計
 echo
 echo "tests/update.sh: pass=$passed fail=$failed"

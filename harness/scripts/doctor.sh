@@ -338,7 +338,7 @@ fi
 # 根本原因（git リポジトリではない）を先に確認してから分岐する（実測済み。決定 0003）。
 if ! git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   report WARN "git hooks: $ROOT が git リポジトリではない（.git が無い）ため core.hooksPath を確認できない（git config はここでは fatal: not in a git directory になる）" \
-    "git init . && git config core.hooksPath .githooks && git add .githooks/pre-commit でこのディレクトリを git 管理下に置き、hooksPath を設定し、フックの入口をコミット対象にする（2.0.0 から .githooks/pre-commit はコミットする）（git を使わない運用なら、この WARN は無視してよい）"
+    "git init . && git config core.hooksPath .githooks && git add --chmod=+x .githooks/pre-commit でこのディレクトリを git 管理下に置き、hooksPath を設定し、フックの入口をコミット対象にする（2.0.0 から .githooks/pre-commit はコミットする）（git を使わない運用なら、この WARN は無視してよい）"
 else
   hooks_path="$(git -C "$ROOT" config --get core.hooksPath 2>/dev/null || true)"
   if [ "$hooks_path" != ".githooks" ]; then
@@ -351,7 +351,7 @@ else
     # （最終レビュー指摘: 前置きと直し方が状態と噛み合っていなかった。実機で再現）。
     # 2.0.0 から .githooks/pre-commit は seed（コミットする）。seed は無ければ install / update が作り直す。
     report WARN "git hooks（core.hooksPath は .githooks に設定されているが .githooks/pre-commit が無い）" \
-      "bash .harness/bin/harness install で作り直し、git add .githooks/pre-commit してコミットする（2.0.0 から seed＝コミットするファイル）"
+      "bash .harness/bin/harness install で作り直し、git add --chmod=+x .githooks/pre-commit してコミットする（2.0.0 から seed＝コミットするファイル）"
   else
     # 存在（-f）だけでは足りない。git は**実行できないフックを黙って無視する**（hint が 1 行出るだけで
     # commit は成功する）ので、-f しか見ないと「pre-commit で速い検査が回っている」つもりのまま一度も
@@ -400,7 +400,7 @@ else
       case $'\n'"$mf_entries" in *$'\n.githooks/pre-commit\t@pre-commit\tseed\t'*) hook_own=seed ;; esac
       if [ "$hook_own" = "seed" ] && [ "$hook_tracked" = 0 ]; then
         report WARN "git hooks: .githooks/pre-commit がコミットされていない（git worktree add で作った作業ツリーにはフックが無く、そこでのコミットは検査なしで通る）" \
-          "git add .githooks/pre-commit && git commit -m 'chore: commit the harness pre-commit hook'（.gitignore に載っているなら、先に bash .harness/bin/harness update で管理ブロックを作り直す）"
+          "git add --chmod=+x .githooks/pre-commit && git commit -m 'chore: commit the harness pre-commit hook'（.gitignore に載っているなら、先に bash .harness/bin/harness update で管理ブロックを作り直す）"
       else
         report OK "git hooks（core.hooksPath=.githooks, .githooks/pre-commit は実行可能）"
       fi

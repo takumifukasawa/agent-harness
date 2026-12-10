@@ -26,7 +26,7 @@
 | 2 | `harness autoupdate session-start / check [--notify]` | 済（2.7.0） | CLI（ペイロード。Claude 固有の語を入れない）。session-start は hook の JSON を出す（bootstrap と同じ形） |
 | 3 | Claude の hook（SessionStart で session-start（同期、間引いた確認を含む）、UserPromptSubmit で async の check --notify） | 済（2.7.0） | `harness/adapters/claude/settings.fragment.json` |
 | 4 | テスト・CHANGELOG・決定 0021 | 済（2.7.0） | `tests/autoupdate.sh` A1〜A8。mac で反映に約 1 秒 |
-| 5 | Windows の実機確認 | 未（別途、利用者が Windows 側で行う） | hook が Git Bash で動くか、async の check が走りきるか、update の所要時間（時間制限 30 秒）、使用中のファイルの上書き |
+| 5 | Windows の実機確認 | 済（2026-12-10、2.7.1） | Windows 11・Git Bash 5.2。`tests/autoupdate.sh` A1〜A8 は通る。hook と同じ呼び方で、`check --notify` は約 1 秒、`session-start` の update は約 19 秒（時間制限 90 秒に収まる。mac は約 1 秒）。上書きは成功した（session-start の時点では配布物を使っているプロセスが無い）。確認の途中で Windows の不具合 6 件を見つけて直した（CHANGELOG 2.7.1）。実際の Claude Code（`claude -p` の新しい session）で SessionStart hook が 2.7.1 → 2.7.2 へ自動で上げることも確かめた（起動は更新込みで約 31 秒）。**未確認**: 素の PowerShell からの `harness.cmd`（cmd で素の PATH を真似て確かめた。PowerShell の起動はこのセッションの権限で止められた）、UserPromptSubmit の async の check を Claude Code が起動したとき（`check --notify` 単体と `tests/autoupdate.sh` A2 では確認済み） |
 | 6 | Codex の同等の仕組み | 未 | `.codex/hooks.json` は gitignore（決定 0019 の「影響」）。必要が出てから |
 
 ## 決定ログ（日付・決めたこと・理由・落選案）
@@ -40,6 +40,7 @@
 
 - 2026-12-10: 計画を作成。タスク 1（仕様の確認）済み。
 - 2026-12-10: タスク 2〜4 を実装（2.7.0）。残りは Windows の実機確認（5）と Codex（6）。
+- 2026-12-10: タスク 5 を Windows 実機で確認。自動更新は動く。ついでに見つけた Windows の不具合 6 件（PowerShell のシムが WSL の bash を呼ぶ / linked worktree で check が終わらない / 関門が `cd C:/…` を辿れない / manifest の並びがロケール依存 / pre-commit が 100644 でコミットされる / gc が読めない日付を見逃す）を 2.7.1 で直した。残りは Codex（6）。
 
 ## 未確定事項（人間の判断待ち）
 

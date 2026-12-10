@@ -104,6 +104,19 @@ checks 'check "q" "true"'
 run
 { [ "$RC" -eq 0 ] && ! printf '%s' "$OUT" | grep -q '別の harness check'; } && ok "C16: 持ち主のプロセスが無いロックは引き継ぐ" || ng "C16"
 [ ! -e "$LK" ] && ok "C17: 終わればロックを外す" || { OUT="lock remains: $LK"; ng "C17"; }
+# C55（2.7.1）: linked worktree でもロックが取れて終わる。git はそこで絶対パスを返し、Windows ではそれが D:/… の形。
+# 修正前は相対とみなして ROOT を前に付け、mkdir が必ず失敗して「別の check が走っている」と永久に待った（Windows 実機）
+g() { git -c user.email=t@t -c user.name=t "$@"; }
+g -C "$P" add -A >/dev/null 2>&1; g -C "$P" commit -q --allow-empty -m c55 >/dev/null 2>&1
+WT="$WORK/c55-wt"; git -C "$P" worktree add -q --detach "$WT" HEAD 2>/dev/null
+mkdir -p "$WT/.harness" && checks 'check "q" "true"' && cp "$P/.harness/checks.sh" "$WT/.harness/checks.sh"
+( cd "$WT" && bash "$RUNNER" >"$WORK/c55.log" 2>&1 ) & c55=$!
+i=0; while kill -0 "$c55" 2>/dev/null && [ "$i" -lt 30 ]; do sleep 1; i=$((i + 1)); done
+if kill -0 "$c55" 2>/dev/null; then kill "$c55" 2>/dev/null; wait "$c55" 2>/dev/null; RC=124; else wait "$c55"; RC=$?; fi
+OUT="$(cat "$WORK/c55.log")"
+{ [ "$RC" -eq 0 ] && ! printf '%s' "$OUT" | grep -q '別の harness check'; } \
+  && ok "C55: linked worktree でもロックを取って回り終わる（Windows の D:/… の絶対パス）" || ng "C55"
+git -C "$P" worktree remove --force "$WT" 2>/dev/null
 
 # ---- C18〜C25: 既定は差分に関係する検査だけ / --full と記録（1.8.0。決定 0015）----
 g() { git -c user.email=t@t -c user.name=t "$@"; }

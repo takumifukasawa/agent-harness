@@ -30,6 +30,14 @@ errors=()
 OUT=""; CODE=0
 
 g() { git -c user.email=t@t -c user.name=t "$@"; }
+# Windows では git が $WORK を C:/Users/… や /c/Users/… の形で返す（/tmp/… とは文字列で一致しない。8.3 の短い
+# 名前のこともある）。出力の中のそれらを $WORK に戻してから比べる。どの形も Git Bash ではそのまま動く（2.7.1）
+norm_paths() {
+  if command -v cygpath >/dev/null 2>&1; then
+    local m u; m="$(cygpath -m -l "$WORK")"; u="$(cygpath -u "$m")"
+    sed -e "s#$m#$WORK#g" -e "s#$u#$WORK#g"
+  else cat; fi
+}
 
 ok_or_fail() { # <名前>
   if [ "${#errors[@]}" -eq 0 ]; then passed=$((passed + 1)); echo "PASS  $1"
@@ -123,7 +131,7 @@ L2w() {
   printf '%s\n' "$OUT" | grep -q '検査ランナー.*が無いので、コミットを止めた' || errors+=("止めた理由を言わない")
   # 直し方は、そのままコピペして回せるコマンド（main worktree の CLI で install）
   fix="$(printf '%s\n' "$OUT" | sed -n 's/^  直し方: //p')"
-  printf '%s\n' "$fix" | grep -qF "$C/.harness/bin/harness\" install" || errors+=("直し方に main worktree の CLI での install が無い: $fix")
+  printf '%s\n' "$fix" | norm_paths | grep -qF "$C/.harness/bin/harness\" install" || errors+=("直し方に main worktree の CLI での install が無い: $fix")
   OUT="$(bash -c "$fix" 2>&1)" || errors+=("直し方のコマンドが失敗した")
   [ -f "$wt/.harness/scripts/check.sh" ] || errors+=("直し方の後も検査ランナーが無い")
   [ -z "$(git -C "$wt" status --porcelain)" ] || errors+=("install 後の作業ツリーに差分がある: $(git -C "$wt" status --porcelain | tr '\n' ' ')")
@@ -386,7 +394,12 @@ L16() {
   grep -q '"path":".githooks/pre-commit","src":"@pre-commit","ownership":"seed"' "$C/.harness/manifest.json" || errors+=("manifest が seed になっていない")
   # コミットしていない間は doctor が言う。コミットすれば消える
   OUT="$(cd "$C" && bash .harness/bin/harness doctor 2>&1)"
-  printf '%s\n' "$OUT" | grep -q '^WARN .*pre-commit がコミットされていない' || errors+=("update 直後に doctor がコミットを促さない")
+  if [ "$(git -C "$C" config --bool core.filemode)" = false ]; then
+    # Windows（core.filemode=false）では update が実行ビット付きで index に載せる（2.7.1）。doctor は index を見るので言わない
+    [ "$(git -C "$C" ls-files -s -- .githooks/pre-commit | cut -c1-6)" = 100755 ] || errors+=("core.filemode=false で update が pre-commit を 100755 で index に載せない")
+  else
+    printf '%s\n' "$OUT" | grep -q '^WARN .*pre-commit がコミットされていない' || errors+=("update 直後に doctor がコミットを促さない")
+  fi
   g -C "$C" add .githooks/pre-commit .gitignore .harness/manifest.json
   OUT="$(cd "$C" && bash .harness/bin/harness doctor 2>&1)"
   printf '%s\n' "$OUT" | grep -q 'pre-commit がコミットされていない' && errors+=("index に載せた後も doctor がコミットを促す")
@@ -488,7 +501,7 @@ L19() {
   [ "$CODE" = 0 ] || errors+=("drift のとき bootstrap が非 0（${CODE}）")
   [ ! -f "$W2/.harness/bin/harness" ] || errors+=("drift があるのに写した")
   printf '%s\n' "$OUT" | grep -q 'gc.sh' || errors+=("drift したファイルの名前を言わない")
-  printf '%s\n' "$OUT" | grep -qF "$C/.harness/bin/harness\\\" install" || errors+=("main の CLI での install を案内しない: $OUT")
+  printf '%s\n' "$OUT" | norm_paths | grep -qF "$C/.harness/bin/harness\\\" install" || errors+=("main の CLI での install を案内しない: $OUT")
   printf '%s\n' "$keep" >"$C/.harness/scripts/gc.sh"
   # main に入っている版が違えば写さない
   cp "$C/.harness/installed" "$WORK/l19.installed"; printf 'deadbeef\n' >"$C/.harness/installed"

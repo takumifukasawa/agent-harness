@@ -99,7 +99,9 @@ trap 'exit 130' INT TERM
 if [ "$FAST" = 0 ] && [ "${HARNESS_CHECK_NO_LOCK:-0}" != 1 ]; then
   LOCKDIR="$(cd "$ROOT" && git rev-parse --git-path harness-check.lock 2>/dev/null)" || LOCKDIR=""
   if [ -n "$LOCKDIR" ]; then
-    case "$LOCKDIR" in /*) ;; *) LOCKDIR="$ROOT/$LOCKDIR" ;; esac
+    # linked worktree では git が絶対パスを返す。Windows ではそれが D:/… の形（/ で始まらない）。相対とみなして
+    # ROOT を前に付けると mkdir が必ず失敗し、「別の check が走っている」と言いながら永久に待つ（2.7.1）
+    case "$LOCKDIR" in /*|[A-Za-z]:/*) ;; *) LOCKDIR="$ROOT/$LOCKDIR" ;; esac
     said=0
     while ! mkdir "$LOCKDIR" 2>/dev/null; do
       owner="$(cat "$LOCKDIR/pid" 2>/dev/null)"

@@ -43,6 +43,12 @@ stamp() { (cd "$W" && bash "$GATE" --stamp) >/dev/null 2>&1; }
 NOJQ_BIN="$WORK/nojq-bin"; mkdir -p "$NOJQ_BIN"
 for c in bash git sed awk tr cat date mkdir printf grep cut env sort wc pwd; do
   p="$(command -v "$c" 2>/dev/null)" && [ -n "$p" ] && [ -x "$p" ] && ln -sf "$p" "$NOJQ_BIN/$c"
+  # Git Bash の ln -s は既定でコピーになる。コピーした exe は msys-2.0.dll などが隣に無いと起動できず、
+  # この PATH では sed も git も黙って動かなかった（P22 が Windows でだけ落ちていた。2026-12-10）。依存する DLL も写す
+  if [ -n "${p:-}" ] && [ -f "$NOJQ_BIN/$c" ] && [ ! -L "$NOJQ_BIN/$c" ] && command -v ldd >/dev/null 2>&1; then
+    ldd "$p" 2>/dev/null | sed -n 's/.*=> \(\/[^ ]*\.dll\) .*/\1/p' | grep -vi '^/c/windows/' |
+      while IFS= read -r dll; do [ -f "$NOJQ_BIN/${dll##*/}" ] || cp "$dll" "$NOJQ_BIN/"; done
+  fi
 done
 
 # 使い捨ての origin と clone（push 済みのコミットが 1 つある状態）
@@ -212,6 +218,15 @@ expect "P55: --stamp と push が同じコマンドなら、別のコマンド�
 printf 'l\n' >>"$W/a.sh" && g -C "$W" commit -q -am l && stamp
 run_gate "git push origin HEAD~1:main";    expect "P56: 印の付いた先端の祖先を push するなら通す" allow
 run_gate "git push origin no-such-ref";    expect "P57: 解決できない refspec は手元の全部を見る（止める側に倒す。wt のリンクで止まる）" deny 'claude\.ai のリンク'
+
+# P58（2.7.1）: Windows の C:/… の cd も絶対パスとして辿る。修正前は相対とみなして今の場所に繋ぎ、
+# 「push 先のディレクトリが辿れない」で止めていた（Claude Code は scratchpad をこの形で渡す。2026-12-10、Windows 実機）
+if command -v cygpath >/dev/null 2>&1; then
+  run_gate "cd $(cygpath -m "$WORK/other") && git push"
+  expect "P58: cd C:/… の先を辿る（git でない場所なら関門にかけない）" allow
+else
+  echo "SKIP  P58: cygpath が無い（Windows の Git Bash だけで意味がある）"
+fi
 
 echo
 echo "tests/push-gate.sh: pass=$passed fail=$failed"

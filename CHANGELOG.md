@@ -3,6 +3,22 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.7.1] - 2026-12-10
+
+- 修正: **Windows で見つかった 6 件**（[計画](docs/plans/active/auto-update.md)のタスク 5。2026-12-10 に Windows 11・Git Bash 5.2 の実機で確認）。
+  - **PowerShell / cmd から `harness` が動かなかった。** シム（`.harness/bin/harness.cmd`、`self-install` が置く `harness.cmd`）は PATH の `bash` を呼んでいたが、素の PowerShell の PATH では、それが WSL の `C:\Windows\System32\bash.exe` に解決される（Git のインストーラは `Git\cmd` しか PATH に足さない）。WSL の bash には `D:\…\harness` が通らず「No such file or directory」になる。シムが Git Bash を自分で探すようにした（`HARNESS_BASH` > PATH の `git.exe` から辿った `Git\bin\bash.exe` > `%ProgramFiles%\Git\bin\bash.exe` > `bash`）。
+  - **linked worktree で `harness check` が終わらなかった。** ロックの置き場（`git rev-parse --git-path`）は linked worktree では絶対パスで、Windows ではそれが `D:/…` の形になる。`/` で始まらないので相対とみなして前に作業ツリーを付け、mkdir が必ず失敗して「別の harness check が走っている」と言いながら待ち続けた。worktree で動く実装役の検査がここで止まる。
+  - **push の関門が `cd C:/…` の先を辿れず push を止めた。** Claude Code は scratchpad などをこの形で渡す（止める側の誤り）。
+  - **manifest と `.gitignore` に並べ替えだけの差分が出た。** 配るファイルの一覧を `sort` がロケールの順で並べていたため、mac で作った manifest を Windows（en_US.UTF-8）で update すると `harness` と `harness-maintain` の順が入れ替わった（mac の順は大文字小文字を区別せず、`docs/README.md` も `r` の位置にあった）。C ロケールの順に固定した。
+  - **Windows で導入したプロジェクトでは、`.githooks/pre-commit` が実行ビット無し（100644）でコミットされた。** Windows の git は `core.filemode=false` なので、新しく add したファイルは 100644 になる。mac / Linux で clone するとフックが実行できず、検査が黙って飛ぶ（`doctor` は FAIL にしていた）。init / update / install が、`core.filemode=false` のとき pre-commit の index 上の mode を 100755 にするようにした（未追跡なら index に載せる）。`doctor` が示す直し方も `git add --chmod=+x .githooks/pre-commit` にした（従来の `git add` は Windows では 100644 で載せ、直したつもりが実行ビットの FAIL に変わるだけだった）。
+  - **`harness gc` が読めない日付（`2026/09/01` など）を報告しなかった**（Linux と Git Bash だけ）。GNU の `date -d` は `YYYY-MM-DD` 以外も読むため。形を先に確かめるようにした。
+- 確認できたこと（直していない）: 自動更新（2.7.0）は Windows でも動く。async の `check --notify` は約 1 秒、`session-start` の update は約 19 秒（SessionStart hook の時間制限は 90 秒。mac は約 1 秒）。
+- 回帰: `tests/update.sh` U16・U17、`tests/check-runner.sh` C55、`tests/push-gate.sh` P58。`tests/push-gate.sh` P22（jq が無いときの判定）が Windows でだけ落ちていたのはテスト側の不備（Git Bash の `ln -s` はコピーになり、写した exe が DLL を見つけられなかった）なので、依存する DLL も写すようにした。Windows でだけ落ちていた `tests/lockfile.sh` L1（実行ビット）・L2w・L19（`C:/…`・`/c/…`・8.3 の短い名前と `/tmp/…` を文字列で比べていた。テスト側を直した）、`tests/doctor.sh` の多く（実行ビットの FAIL が混ざっていた。C3 は Windows の `node.exe` を隠せていなかった）、`tests/gc.sh` G4 も通るようになった。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。コミットに出るのは `.harness/manifest.json` と `AGENTS.md`（版の印）。どの環境でも、manifest と `.gitignore` に C の順への並べ替えの差分が 1 回だけ出る（以後はどの PC で上げても揃う）。
+  2. `harness self-install` で PATH に `harness.cmd` を置いている PC では、もう一度 `harness self-install` を実行する（PATH 上のシムは update では書き換わらない）。
+  3. Windows で上げると、`.githooks/pre-commit` が 100644 でコミットされていたプロジェクトでは mode の変更（100644 → 100755）が index に載る。manifest と一緒にコミットする。
+
 ## [2.7.0] - 2026-12-10
 
 - 追加: **導入先のハーネスを、session の開始時に push 済みの新版へ自動で上げる**（[決定 0021](docs/decisions/0021-auto-update-at-session-start.md)、[計画](docs/plans/active/auto-update.md)）。今までは利用者が新版に気づき、プロジェクトごとに `harness update` を回す必要があった。新しいサブコマンド `harness autoupdate`:

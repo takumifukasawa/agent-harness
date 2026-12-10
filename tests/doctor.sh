@@ -118,7 +118,7 @@ build_exe_stub() { # <探索元 PATH（コロン区切り）> <出力先ディ�
     for f in "$dir"/*; do
       [ -f "$f" ] && [ -x "$f" ] || continue
       name="$(basename "$f")"
-      case "$name" in node|jq) continue;; esac
+      case "$name" in node|jq|node.exe|jq.exe) continue;; esac  # Windows の実体は .exe
       [ -e "$dest/$name" ] && continue
       if ln -s "$f" "$dest/$name" 2>/dev/null || cp "$f" "$dest/$name" 2>/dev/null; then
         stubbed=$((stubbed + 1))
@@ -640,10 +640,10 @@ expect_hook_untracked() {
   run_doctor
   expect_code 0
   expect_out '^WARN .*git hooks: \.githooks/pre-commit がコミットされていない'
-  expect_out '→.*git add \.githooks/pre-commit'
+  expect_out '→.*git add --chmod=\+x \.githooks/pre-commit'
   expect_not_out '^OK .*git hooks'
   # 直し方どおり index に載せると OK
-  git -C "$PROJ" add .githooks/pre-commit
+  git -C "$PROJ" add --chmod=+x .githooks/pre-commit
   run_doctor
   expect_not_out '^WARN .*git hooks'
   expect_out '^OK .*git hooks'
@@ -680,9 +680,9 @@ expect_no_git_repo() {
   expect_out '^WARN .*git リポジトリではない'
   expect_out 'fatal: not in a git directory'
   expect_out 'git init'
-  # 2.0.0 から直し方に git add .githooks/pre-commit も入る（入れないと B6 の「コミットされていない」WARN が残る）
-  expect_out 'git add \.githooks/pre-commit'
-  apply_fix "git init . && git config core.hooksPath .githooks && git add .githooks/pre-commit"
+  # 2.0.0 から直し方に git add --chmod=+x .githooks/pre-commit も入る（入れないと B6 の「コミットされていない」WARN が残る）
+  expect_out 'git add --chmod=\+x \.githooks/pre-commit'
+  apply_fix "git init . && git config core.hooksPath .githooks && git add --chmod=+x .githooks/pre-commit"
   run_doctor
   expect_code 0
   expect_not_out '^WARN .*git リポジトリではない'
@@ -829,7 +829,7 @@ echo "unrelated script, not the harness hook"
 HOOK
   chmod +x "$PROJ/.githooks/Pre-commit"
   # case を区別しない FS では .gitignore の /.githooks/pre-commit が Pre-commit にも当たるので -f で足す
-  ( cd "$PROJ" && git add -f .githooks/Pre-commit ) >/dev/null 2>&1 ||
+  ( cd "$PROJ" && git add -f --chmod=+x .githooks/Pre-commit ) >/dev/null 2>&1 ||
     { errors+=("setup: .githooks/Pre-commit の git add に失敗した"); return 1; }
 }
 expect_managed_case_collision() {

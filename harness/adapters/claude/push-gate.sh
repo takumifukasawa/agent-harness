@@ -197,7 +197,8 @@ takes_value() {
 abs_dir() { # <基準> <パス>  → 絶対パス（辿れなければ空）
   local d="$2"
   case "$d" in "~") d="$HOME" ;; "~/"*) d="$HOME/${d#\~/}" ;; esac
-  case "$d" in /*) ;; *) d="$1/$d" ;; esac
+  # Windows（Git Bash）の C:/… も絶対パス。Claude Code は scratchpad などをこの形で渡す（2.7.1）
+  case "$d" in /*|[A-Za-z]:/*) ;; *) d="$1/$d" ;; esac
   (cd "$d" 2>/dev/null && pwd) || true
 }
 creates_commit() {

@@ -67,6 +67,9 @@ today_epoch=$(date +%s)
 # gc が「問題なし」と報告していた（2026-09-20 に実測。tech-debt #8）。両方言に対応したうえで、
 # それでも読めなかった日付は下の集計で必ず報告する（黙って飛ばすのが最大の害だった）。
 date_to_epoch() { # YYYY-MM-DD -> epoch 秒
+  # 形を先に確かめる。GNU の date -d は 2026/09/01 なども読むので、Linux / Git Bash でだけ「読めない日付」の
+  # 報告が出なかった（BSD の -f は形が違えば弾く。tests/gc.sh G4 が Windows で落ちていた。2026-12-10）
+  case "$1" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) return 1 ;; esac
   date -d "$1" +%s 2>/dev/null && return 0
   date -j -f '%Y-%m-%d %H:%M:%S' "$1 00:00:00" +%s 2>/dev/null && return 0
   return 1

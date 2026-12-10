@@ -408,12 +408,12 @@ plan() {
     rel="${f#"$PAYLOAD"/skills/}"
     echo -e "skills/$rel\t.agents/skills/$rel\tmanaged"
     case ",$agents," in *,claude,*) echo -e "skills/$rel\t.claude/skills/$rel\tmanaged";; esac
-  done < <(find "$PAYLOAD/skills" -type f | sort)
+  done < <(find "$PAYLOAD/skills" -type f | LC_ALL=C sort)  # ロケールで順が変わると manifest と .gitignore に無意味な差分が出る（2.7.1）
   # docs 雛形 → docs/（seed）
   while IFS= read -r f; do
     rel="${f#"$PAYLOAD"/docs-template/}"
     echo -e "docs-template/$rel\tdocs/$rel\tseed"
-  done < <(find "$PAYLOAD/docs-template" -type f ! -name .gitkeep | sort)
+  done < <(find "$PAYLOAD/docs-template" -type f ! -name .gitkeep | LC_ALL=C sort)
   # AGENTS.md（merge）
   echo -e "AGENTS.core.md\tAGENTS.md\tmerge"
   # Claude アダプタ
@@ -476,9 +476,42 @@ EOF
   esac
 }
 
+# Windows（core.filemode=false）では chmod +x が index に届かず、新しく add した pre-commit は 100644 で
+# コミットされる。mac / Linux で clone するとフックが実行できず、検査が黙って飛ぶ（doctor B6 が FAIL にする）。
+# index の mode を 100755 にしておく。未追跡なら add も兼ねる（中身は作業ツリーのまま）。filemode=false の git は
+# 以後の git add でも index の mode を保つので、利用者がそのままコミットしても実行ビットが残る（2.7.1）
+ensure_hook_exec_bit() {
+  local f=".githooks/pre-commit" m
+  [ -f "$ROOT/$f" ] || return 0
+  [ "$(git -C "$ROOT" config --bool core.filemode 2>/dev/null)" = false ] || return 0
+  m="$(git -C "$ROOT" ls-files -s -- "$f" 2>/dev/null | cut -c1-6)"
+  [ "$m" = 100755 ] && return 0
+  if git -C "$ROOT" update-index --add --chmod=+x -- "$f" 2>/dev/null; then
+    info "$f を実行ビット付き（100755）で index に載せた（core.filemode=false の環境。clone した先でフックが動くように）"
+  fi
+  return 0
+}
+
 # Windows 用シム。cmd / PowerShell から `harness ...` を bash の本体へ渡す（Git for Windows の bash）。
+# 素の PowerShell / cmd の PATH にある bash は、WSL の C:\Windows\System32\bash.exe のことが多い（Git の
+# インストーラは Git\cmd しか PATH に足さない）。WSL の bash には D:\… のパスが通らないので、Git Bash を
+# 自分で探す: HARNESS_BASH > PATH 上の git.exe から辿った Git\bin\bash.exe > %ProgramFiles%\Git > bash（2.7.1）。
+# cmd はファイルをコードページで読むので、中身は ASCII だけにする。改行は CRLF（awk で付ける。BSD sed は \r を解さない）
 write_cmd_shim() { # dest
-  printf '@echo off\r\nbash "%%~dp0harness" %%*\r\n' >"$1"
+  awk '{ printf "%s\r\n", $0 }' >"$1" <<'EOF'
+@echo off
+setlocal
+rem Run harness with Git Bash. The bash on the PATH of PowerShell / cmd is often WSL (System32\bash.exe).
+set "HB=%HARNESS_BASH%"
+if not defined HB for /f "delims=" %%G in ('where git 2^>nul') do (
+  if not defined HB if exist "%%~dpG..\bin\bash.exe" set "HB=%%~dpG..\bin\bash.exe"
+  if not defined HB if exist "%%~dpG..\..\bin\bash.exe" set "HB=%%~dpG..\..\bin\bash.exe"
+)
+if not defined HB if exist "%ProgramFiles%\Git\bin\bash.exe" set "HB=%ProgramFiles%\Git\bin\bash.exe"
+if not defined HB set "HB=bash"
+"%HB%" "%~dp0harness" %*
+exit /b %ERRORLEVEL%
+EOF
 }
 
 # docs/roles/<r>.md → .claude/agents/<r>.md（kind=agent）または .agents/skills/role-<r>/SKILL.md（kind=skill）
@@ -784,6 +817,7 @@ apply_plan() { # agents mode(init|update)
   hash_server_stop
 
   chmod +x "$ROOT/.harness/bin/harness" "$ROOT/.githooks/pre-commit" "$ROOT/.harness/scripts/"*.sh 2>/dev/null || true
+  ensure_hook_exec_bit
   ensure_gitignore
   ensure_gitattributes
   case ",$agents," in *,claude,*) ensure_nested_claude_md;; esac
