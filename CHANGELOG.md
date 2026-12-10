@@ -3,6 +3,15 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.5.2] - 2026-12-10
+
+- 変更: **SessionStart hook が文脈に入れる `docs/handoff.md` の抜粋を、NEXT の見出しだけにした**。今までは NEXT 節の空でない先頭 5 行をそのまま出していたので、1 項目が長い段落だと 5 行でも長くなった（このリポジトリで 1,813 字）。hook は matcher が無く、startup に加えて `/clear`・compact・resume のたびに出るうえ、worktree ごとに session を立てる使い方では本数分かかる。字下げの無い項目（`1.` / `-` / `*`）を先頭 5 件だけ、最初の `**…**`（無ければ最初の「。」まで）を出し、6 件目以降は「ほか N 件」とだけ言う。最終更新の行は日付まで（このリポジトリで 505 字）。字数では切らない（macOS の awk は byte で数えるので、マルチバイト文字の途中で切れる）。全文は今までどおり session-catchup が読む。
+- 変更（スキル）: `session-handoff` に、NEXT の各項目を `1. **見出し** 本文` の形で書くことを足した。
+- 回帰: `tests/session-start.sh`（S1〜S6）。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（コミットに出るのは `.harness/manifest.json`）。
+  2. NEXT の各項目を `1. **見出し** 本文` の形で書くと、見出しだけが session の冒頭に出る。
+
 ## [2.5.1] - 2026-12-08
 
 - 修正: **main worktree の `CLAUDE.md` が linked worktree の manifest の記録と違うと、`harness bootstrap`（SessionStart hook）が何も写さなかった**。`CLAUDE.md` は managed だがコミットされるファイルで（install も gitignore に載せない）、worktree には checkout で来ている。それを main から写す配布物として数え、main 側のハッシュと比べていたので、main で `CLAUDE.md` を直す（`harness update` が雛形に入れ替える場合を含む）と、それより前に分かれた worktree が全部「main worktree の次のファイルが固定した版と違う: CLAUDE.md」で止まった（導入先、2026-12-08）。bootstrap は `CLAUDE.md` を main と比べない。worktree の `CLAUDE.md` は checkout したものが残る（コミットしていない導入先で worktree に無いときだけ、main のものを写す）。

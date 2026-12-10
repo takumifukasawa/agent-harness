@@ -7,9 +7,33 @@ ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 HANDOFF="$ROOT/docs/handoff.md"
 
 if [ -f "$HANDOFF" ]; then
-  updated="$(grep -m1 -E '^最終更新:' "$HANDOFF" || true)"
+  # 最終更新の行は日付まで。後ろの要約は catchup が読む。
+  updated="$(grep -m1 -E '^最終更新:' "$HANDOFF" | sed -E 's/^(最終更新: *[0-9-]*).*/\1/' || true)"
   echo "[harness] docs/handoff.md ${updated:-（最終更新の行が無い）}"
-  awk '/^## NEXT/{f=1; next} /^## /{f=0} f && NF' "$HANDOFF" | head -5 | sed 's/^/[harness]   /'
+  # NEXT は、字下げの無い項目（`1.` / `-` / `*`）を先頭 5 件、見出しだけ出す。この出力は SessionStart の
+  # たびに（/clear・compact・resume でも）model の文脈に入るので、1 項目が長い段落でも短く保つ。
+  # 見出しは最初の `**…**`。無ければ最初の「。」まで。無ければ行全体。
+  # 字数では切らない（macOS の awk は byte で数えるので、マルチバイト文字の途中で切れて UTF-8 が壊れる）。
+  awk -v max=5 '
+    /^## NEXT/ { f = 1; next }
+    /^## /     { f = 0 }
+    f && /^([0-9]+\.|[-*])[ \t]/ {
+      n++
+      if (n > max) next
+      line = $0
+      sp = index(line, " "); if (sp == 0) sp = index(line, "\t")
+      mark = substr(line, 1, sp); body = substr(line, sp + 1)
+      b = index(body, "**")
+      if (b > 0) {
+        rest = substr(body, b + 2); e = index(rest, "**")
+        if (e > 1) { print mark substr(rest, 1, e - 1); next }
+      }
+      p = index(body, "。")
+      if (p > 0) body = substr(body, 1, p + length("。") - 1)
+      print mark body
+    }
+    END { if (n > max) print "ほか " (n - max) " 件" }
+  ' "$HANDOFF" | sed 's/^/[harness]   /'
 else
   echo "[harness] docs/handoff.md が無い。session-catchup の前に docs/README.md を確認。"
 fi
