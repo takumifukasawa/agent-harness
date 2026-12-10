@@ -5,6 +5,7 @@
 #   harness update [--ref <branch|tag>]   # 版を上げる。manifest の source_commit を書き換える
 #   harness install                       # manifest に固定された版（source_commit）をそのまま入れる（clone 直後など）
 #   harness bootstrap                     # linked worktree に main worktree の配布物を写す（SessionStart hook が呼ぶ）
+#   harness autoupdate session-start|check [--notify] [--force]  # 新版を確かめ、session の開始時に自動で上げる（hook が呼ぶ。決定 0021）
 #   harness status
 #   harness diff
 #   harness upstream <path>...
@@ -1143,6 +1144,154 @@ json_str() { # string
   s="$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
   s="${s//$cr/}"; s="${s//$tab/${bs}t}"; s="${s//$nl/${bs}n}"
   printf '%s' "$s"
+}
+
+# ---------------------------------------------------------------- autoupdate（決定 0021。docs/plans/active/auto-update.md）
+# 導入先で、利用者が harness update を覚えていなくても新版が入るようにする。agent の hook から呼ぶ:
+#   harness autoupdate session-start   session の開始時（同期）。間引いて新版を確かめ、上げてよい状態なら update する。
+#                                      標準出力は SessionStart hook の JSON（上げたときだけ。reloadSkills 付き）。
+#   harness autoupdate check [--notify] 新版を確かめて .harness/state/autoupdate/latest に残す（裏で走らせる）。
+#                                      --notify は、新版を初めて見つけたときだけ 1 行出す（上げるのは次の session の開始時）。
+# 取りどころは push 済みの ref だけ。source がディレクトリ（この PC の clone）でも、その作業ツリーは読まず、
+# その origin の URL のキャッシュから取る（resolve_source は作業ツリーをそのまま使うので、作りかけを配ってしまう。決定 0004）。
+# 上げるのは session の開始時だけ（reloadSkills は SessionStart にしか無い。途中で上げるとスキルと AGENTS.md が古いまま）。
+AUTOUPDATE_REL=".harness/state/autoupdate"   # gitignore（.harness/state/）
+
+# 上げない理由を 1 行で出して 0。上げてよければ 1。
+autoupdate_disabled() {
+  if [ "${HARNESS_AUTOUPDATE:-1}" = 0 ]; then echo "HARNESS_AUTOUPDATE=0"; return 0; fi
+  if [ -f "$ROOT/.harness/autoupdate.off" ]; then echo ".harness/autoupdate.off がある"; return 0; fi
+  if [ -f "$ROOT/bin/harness" ] && [ -d "$ROOT/harness" ] && [ -f "$ROOT/VERSION" ]; then
+    echo "agent-harness 自身のリポジトリ（bash bin/harness update で上げる）"; return 0
+  fi
+  if [ -n "$(linked_worktree_main)" ]; then
+    echo "linked worktree（main worktree で上げる。ここは bootstrap / install で揃える）"; return 0
+  fi
+  [ -f "$(manifest_path)" ] || { echo "未導入"; return 0; }
+  return 1
+}
+
+# push 済みの版を取りに行く先の URL。source がディレクトリならその origin。無ければ失敗。
+autoupdate_url() {
+  local source source_from url
+  IFS=$'\t' read -r source source_from <<<"$(effective_source)"
+  if [ -d "$source" ]; then
+    url="$(git -C "$source" remote get-url origin 2>/dev/null)" || return 1
+  else
+    url="$source"
+  fi
+  [ -n "$url" ] || return 1
+  # ローカルのパス（bare リポジトリなど）は file:// にする。resolve_source はディレクトリを作業ツリーとして使うので。
+  case "$url" in /*) url="file://$url" ;; [A-Za-z]:/*) url="file:///$url" ;; esac
+  printf '%s' "$url"
+}
+
+autoupdate_cache() { # url → resolve_source と同じキャッシュの場所
+  printf '%s' "${HOME}/.cache/agent-harness/$(printf '%s' "$1" | sha256sum | cut -c1-12)"
+}
+
+# 新版を確かめて latest に「commit<TAB>version」を書く。間引く（既定 15 分。--force で間引かない）。
+# 新版（固定した版の子孫で、別のコミット）なら 0、そうでなければ 1。
+autoupdate_check() { # force(0|1)
+  local force="$1" dir now last interval url src head ver pin
+  dir="$ROOT/$AUTOUPDATE_REL"; mkdir -p "$dir" || return 1
+  interval="${HARNESS_AUTOUPDATE_INTERVAL:-15}"
+  case "$interval" in ''|*[!0-9]*) interval=15 ;; esac
+  now="$(date +%s)"; last="$(cat "$dir/checked_at" 2>/dev/null || echo 0)"
+  case "$last" in ''|*[!0-9]*) last=0 ;; esac
+  if [ "$force" = 1 ] || [ $((now - last)) -ge $((interval * 60)) ]; then
+    echo "$now" >"$dir/checked_at"   # 先に書く（並行して走った check が同じ fetch を重ねない）
+    url="$(autoupdate_url)" || return 1
+    src="$(resolve_source "$url" "$(manifest_get source_ref)" 2>/dev/null)" || return 1
+    head="$(git -C "$src" rev-parse --verify -q HEAD 2>/dev/null)" || return 1
+    ver="$(tr -d '\r\n' <"$src/VERSION" 2>/dev/null)" || ver=""
+    printf '%s\t%s\t%s\n' "$head" "${ver:-?}" "$url" >"$dir/latest"
+  fi
+  [ -f "$dir/latest" ] || return 1
+  IFS=$'\t' read -r head ver url <"$dir/latest"
+  pin="$(manifest_get source_commit)"
+  [ -n "$head" ] && [ -n "$pin" ] && [ "$head" != "$pin" ] || return 1
+  src="$(autoupdate_cache "$url")"
+  git -C "$src" cat-file -e "${head}^{commit}" 2>/dev/null || return 1
+  git -C "$src" merge-base --is-ancestor "$pin" "$head" 2>/dev/null || return 1
+  AU_HEAD="$head"; AU_VER="$ver"; AU_URL="$url"
+  return 0
+}
+
+cmd_autoupdate() {
+  ROOT="$(project_root)"
+  local sub="${1:-}"; shift || true
+  local notify=0 force=0
+  while [ $# -gt 0 ]; do
+    case "$1" in --notify) notify=1; shift ;; --force) force=1; shift ;; *) die "unknown option: $1（harness autoupdate <session-start|check> [--notify] [--force]）" ;; esac
+  done
+  local why; why="$(autoupdate_disabled)" && { [ "$sub" = check ] && [ "$force" = 1 ] && echo "harness autoupdate: 止めている（${why}）"; return 0; }
+  case "$sub" in
+    check)
+      autoupdate_check "$force" || return 0
+      if [ "$notify" = 1 ]; then
+        local dir="$ROOT/$AUTOUPDATE_REL"
+        [ "$(cat "$dir/notified" 2>/dev/null)" = "$AU_HEAD" ] && return 0
+        echo "$AU_HEAD" >"$dir/notified"
+        echo "[harness] agent-harness の新版 ${AU_VER}（${AU_HEAD:0:12}）が出ている。次の session の開始時（/clear を含む）に自動で上げる。作業の区切りで利用者に /clear を勧めてよい。"
+      else
+        echo "harness autoupdate: 新版 ${AU_VER}（${AU_HEAD}）がある"
+      fi
+      ;;
+    session-start) autoupdate_session_start "$force" ;;
+    *) die "usage: harness autoupdate <session-start|check> [--notify] [--force]" ;;
+  esac
+}
+
+# session の開始時に、上げてよい状態なら上げる。標準出力は SessionStart hook の JSON（上げた・上げられなかったときだけ）。
+autoupdate_session_start() { # force
+  autoupdate_check "$1" || return 0
+  local dir="$ROOT/$AUTOUPDATE_REL" gitdir p reason="" old
+  old="$(manifest_get harness_version)"
+  gitdir="$(git -C "$ROOT" rev-parse --git-dir 2>/dev/null)"
+  case "$gitdir" in /*|[A-Za-z]:/*) : ;; *) gitdir="$ROOT/$gitdir" ;; esac
+  for p in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do
+    [ -e "$gitdir/$p" ] && reason="merge / rebase などの途中"
+  done
+  [ -z "$reason" ] && [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no 2>/dev/null)" ] &&
+    reason="作業ツリーに commit していない変更がある"
+  if [ -n "$reason" ]; then
+    autoupdate_say "[harness] agent-harness の新版 ${AU_VER} が出ているが、${reason}ので上げなかった。区切りがついたら次の session で自動で上げる（今すぐなら bash .harness/bin/harness update）。"
+    return 0
+  fi
+  if ! mkdir "$dir/lock" 2>/dev/null; then
+    # 前の update が落ちて lock が残った場合に備え、10 分より古い lock は外す
+    if [ -n "$(find "$dir/lock" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then rmdir "$dir/lock" 2>/dev/null; mkdir "$dir/lock" 2>/dev/null || return 0
+    else return 0; fi
+  fi
+  local tmp log rc=0 changed tasks
+  tmp="$(mktemp -d)"; log="$dir/last-update.log"
+  # push 済みのコミットだけを取り出す（キャッシュの作業ツリーは、他のプロジェクトの check が並行して動かしうる）
+  if git clone -q --shared --no-checkout "$(autoupdate_cache "$AU_URL")" "$tmp/src" 2>"$log" &&
+     git -C "$tmp/src" checkout -q --detach "$AU_HEAD" 2>>"$log"; then
+    ( cd "$ROOT" && HARNESS_SOURCE="$tmp/src" bash "$ROOT/.harness/bin/harness" update ) >"$log" 2>&1 || rc=$?
+  else
+    rc=1
+  fi
+  tasks=""
+  [ "$rc" = 0 ] && tasks="$(awk -v old="## [$old]" 'index($0,old)==1{exit} /\*\*プロジェクト側で必要な作業\*\*/{p=1; next} /^- |^## /{p=0} p' "$tmp/src/CHANGELOG.md" 2>/dev/null | sed 's/^ *//')"
+  rm -rf "$tmp"; rmdir "$dir/lock" 2>/dev/null
+  if [ "$rc" != 0 ]; then
+    autoupdate_say "[harness] agent-harness を ${old} から ${AU_VER} へ自動で上げようとして失敗した（ログ: ${AUTOUPDATE_REL}/last-update.log）。作業ツリーを git status で確かめ、手で bash .harness/bin/harness update を回す。"
+    return 0
+  fi
+  changed="$(git -C "$ROOT" status --porcelain 2>/dev/null | sed 's/^...//' | awk 'NF' | paste -sd ',' - | sed 's/,/, /g')"
+  local msg="[harness] agent-harness を ${old} から ${AU_VER} へ自動で上げた。"
+  if [ -n "$changed" ]; then
+    msg="${msg}変わったファイル: ${changed}。これらだけを 1 つの commit にする（例: chore: harness ${AU_VER}。タスクの commit に混ぜない）。"
+  fi
+  grep -q 'CONFLICT' "$log" 2>/dev/null && msg="${msg}手で直していた managed ファイルとぶつかった（.harness/conflicts/ を見て採否を利用者に聞く）。"
+  [ -n "$tasks" ] && msg="${msg}CHANGELOG の「プロジェクト側で必要な作業」: $(printf '%s' "$tasks" | awk 'NF' | paste -sd ' ' -)"
+  autoupdate_say "$msg" reload
+}
+
+autoupdate_say() { # message [reload]
+  bootstrap_json "$1" "$1" "${2:-}"
 }
 
 cmd_status() {
@@ -2502,6 +2651,7 @@ if [ "$HARNESS_SOURCED" = 0 ]; then
     update)   shift; cmd_update "$@";;
     install)  shift; cmd_install "$@";;
     bootstrap) shift; cmd_bootstrap "$@";;
+    autoupdate) shift; cmd_autoupdate "$@";;
     status)   shift; cmd_status "$@";;
     diff)     shift; cmd_diff "$@";;
     upstream) shift; cmd_upstream "$@";;

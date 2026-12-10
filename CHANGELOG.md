@@ -3,6 +3,19 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.7.0] - 2026-12-10
+
+- 追加: **導入先のハーネスを、session の開始時に push 済みの新版へ自動で上げる**（[決定 0021](docs/decisions/0021-auto-update-at-session-start.md)、[計画](docs/plans/active/auto-update.md)）。今までは利用者が新版に気づき、プロジェクトごとに `harness update` を回す必要があった。新しいサブコマンド `harness autoupdate`:
+  - `session-start`（SessionStart hook、同期）: 間引いて（既定 15 分。`HARNESS_AUTOUPDATE_INTERVAL` で分を変える）新版を確かめ、上げてよい状態なら update する。上げたら `reloadSkills` を付け、変わったファイルを単独の commit にすること、CHANGELOG の「プロジェクト側で必要な作業」を agent に渡す。
+  - `check --notify`（UserPromptSubmit hook、`async`）: チャットのたびに裏で確かめ、新版を初めて見つけたときだけ「次の session の開始時（`/clear` を含む）に上げる」と 1 行伝える。チャットの途中では上げない（`reloadSkills` は SessionStart にしか無く、スキルと `AGENTS.md` が古いままになる）。
+  - 取りどころは push 済みの ref だけ。source がこの PC の clone でも、その作業ツリーは読まず、`origin` の URL から取る（作りかけの変更を配らない。決定 0004）。
+  - 上げないとき: commit していない変更がある・merge / rebase の途中（理由を 1 行伝える）、linked worktree、agent-harness 自身のリポジトリ、別の update が走っている、`.harness/autoupdate.off` か `HARNESS_AUTOUPDATE=0`。
+- 回帰: `tests/autoupdate.sh`（A1〜A8）。
+- **範囲外**: Codex（同等の hook が配布物に無い）。Windows は実機で未確認（計画のタスク 5）。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（コミットに出るのは `.harness/manifest.json`、`AGENTS.md` と `.claude/settings.json`）。**`.claude/settings.json` もコミットする**（新しい hook はここにある）。node が無い PC では自動で書き換わらないので、`.harness/adapters/claude.settings.fragment.json` の `hooks.SessionStart` の 2 つ目と `hooks.UserPromptSubmit` を手で写す。
+  2. 以後は session の開始時に自動で上がる。上がったら agent が変わったファイルの commit を提案する。止めるなら `.harness/autoupdate.off` を置く（チームで止めるなら commit する）。
+
 ## [2.6.1] - 2026-12-10
 
 - 変更: **「プロダクトの検査が 0 件」の NOTE を、エージェント宛てに登録まで指示する文面にした**（[決定 0012](docs/decisions/0012-tests-for-every-change-without-asking.md) の追補）。今までは登録の方法を示すだけで、誰が登録するかを決めていなかった。NOTE は pass に添えた注記なので、共通ルールの「エラー文の修復手順に従う」に当たらず、エージェントは「pass」とだけ報告して先へ進みうる。人に頼ませる形にすると頼み忘れる。新しい文面: このタスクの完了報告の前に、テスト・lint・型検査のコマンドを `.harness/checks.sh` に登録し、NOTE が消えたことを確かめる。確認は求めない。テスト基盤が無ければ登録も導入もせず、完了報告に 1 行書く。
