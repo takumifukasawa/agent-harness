@@ -126,7 +126,7 @@ report_path: .harness/state/reports/T03.md（コミットしない。.harness/st
 2. **git**: `git log --oneline <base_commit>..HEAD` に task_id を含むコミットがあること。`git status --porcelain` が空であること（未コミットの変更を残して「done」と言われても認めない）。
 3. **状態**: 戻り値の `status` が `done`。
 
-**範囲の突き合わせ**（タスクに `test_scope` があるとき。判定材料ではなく記録）: `harness task done` の前に、作業ツリーの `.harness/state/task-scope.json` の `paths`（実装役が広げていればその後のもの）と、実際の差分（`git diff --name-only <start_commit>..HEAD`）を比べる。範囲の外のファイルが report に理由の無いまま残っていれば、done にせず §2.4 と同じく新しい実装役に戻させる。**マージ（または done）のコミットに最終の範囲を 1 行で残す**（例: `Test-Scope: T03 declared=src/api/** actual=src/api/**,src/shared/x.ts (x.ts は型の追加。report 参照)`）。state は gitignore で消えるので、後で選択の当たり外れを数えるにはこの行しか残らない。
+**範囲の突き合わせ**（タスクに `test_scope` があるとき。検査の pass / fail には効かせない。理由の無い範囲の外だけを差し戻す）: `harness task done` の前に、作業ツリーの `.harness/state/task-scope.json` の `paths`（実装役が広げていればその後のもの）と、実際の差分（`git diff --name-only <start_commit>..HEAD`）を比べる。範囲の外のファイルが report に理由の無いまま残っていれば、done にせず §2.4 と同じく新しい実装役に戻させる。**マージ（または done）のコミットに最終の範囲を 1 行で残す**（例: `Test-Scope: T03 declared=src/api/** actual=src/api/**,src/shared/x.ts (x.ts は型の追加。report 参照)`）。state は gitignore で消えるので、後で選択の当たり外れを数えるにはこの行しか残らない。
 
 3 点そろったら **done**: **`harness task done <task_id>` を叩き**（worktree なら `--worktree <その worktree>`。そのタスクの `task-scope.json` を消す）、タスクの `status: "done"`、`progress.done` を +1、`done_summaries` に 1 行、`current_task` を依存順で次のタスクへ、`retry_count: 0`。`docs/plans/active/<slug>.md` の進捗に 1 行。**3 行で実装内容を報告してセッションを終える。** 統括のセッションは再試行の間は切らないが、タスクが完了したら切る（次のタスクに文脈を持ち越さないため）。
 

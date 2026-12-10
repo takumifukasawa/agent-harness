@@ -126,7 +126,7 @@ task start T01
 
 # ---------------------------------------------------------------- harness check --since
 C="$WORK/c"; mkdir -p "$C/.harness/state" "$C/src/a" "$C/src/b" "$C/docs" && git init -q "$C"
-printf '%s\n' '.harness/state/' 'env.out' 'b.out' >"$C/.gitignore"
+printf '%s\n' '.harness/state/' 'env.out' 'b.out' 'c.out' >"$C/.gitignore"
 # 検査は HARNESS_TASK_SCOPE を env.out に書く。src/b/ の検査は on で絞る（範囲の外の変更で全部に広げないかを見る）。
 printf '%s\n' 'check "env" "printf \"%s\" \"\${HARNESS_TASK_SCOPE-unset}\" >env.out"' \
   'check on "src/b/" "b only" "echo ran >b.out"' >"$C/.harness/checks.sh"
@@ -191,6 +191,35 @@ warned="$(printf '%s\n' "$OUT" | sed -n 's/^WARN out of scope: //p' | sort | tr 
   && ok "C9: グロブ（末尾 / / **/ は 0 段にも合う / ディレクトリ名はその下 / * は / をまたぐ / 先頭 ./ / 空白 / ?）" \
   || { OUT="$OUT
 warned=$warned"; ng "C9"; }
+
+# ---- グロブを含むディレクトリ指定は、その下にも合う（2.6.0 の検算。クォートでグロブが文字どおりになっていた）----
+rm -rf "$C/src/a/deep" "$C/lib" "$C/libx" "$C/tools" "$C/sp ace" "$C/docs/r.md" "$C/q1.txt" "$C/q12.txt" \
+  "$C/src/a/x2.ts" "$C/src/x.ts" "$C/src/y.ts"
+mkdir -p "$C/pkg/m/comp" "$C/pkg/comp" "$C/pkg/m/other" "$C/mod/x/view" "$C/mod/view"
+for f in pkg/m/comp/a.ts pkg/comp/b.ts pkg/m/other/c.ts mod/x/view/v.ts mod/view/w.ts; do echo e >"$C/$f"; done
+scope '"pkg/**/comp", "mod/**/view/"'
+run --since "$BASE"
+warned="$(printf '%s\n' "$OUT" | sed -n 's/^WARN out of scope: //p' | sort | tr '\n' '|')"
+{ [ "$RC" -eq 0 ] && [ "$warned" = "pkg/m/other/c.ts|" ]; } \
+  && ok "C10: グロブを含むディレクトリ名・末尾 / はその下に合う（**/ の 0 段も）" \
+  || { OUT="$OUT
+warned=$warned"; ng "C10"; }
+
+# on も同じ照らし方: グロブを含む末尾 / とディレクトリ名が、その下の変更で検査を選ぶ。
+rm -rf "$C/pkg" "$C/mod" "$CSCOPE"
+printf '%s\n' 'check on "mod/*/view/" "view slash" "echo ran >b.out"' 'check on "mod/*/list" "list dir" "echo ran >c.out"' \
+  >"$C/.harness/checks.sh"
+g -C "$C" add .harness/checks.sh && g -C "$C" commit -q -m checks
+BASE2="$(g -C "$C" rev-parse HEAD)"
+mkdir -p "$C/mod/x/view" "$C/mod/x/list"
+echo e >"$C/mod/x/view/v.ts"; echo e >"$C/mod/x/list/l.ts"
+rm -f "$C/c.out"; run --since "$BASE2"
+{ [ "$RC" -eq 0 ] && [ -f "$C/b.out" ] && [ -f "$C/c.out" ]; } \
+  && ok "C11: on のグロブを含む末尾 / とディレクトリ名が、その下の変更で検査を選ぶ" || ng "C11"
+rm -rf "$C/mod/x/view" "$C/mod/x/list"; mkdir -p "$C/mod/x/other"; echo e >"$C/mod/x/other/o.ts"
+rm -f "$C/c.out"; run --since "$BASE2"
+{ [ "$RC" -eq 0 ] && [ ! -f "$C/b.out" ] && [ ! -f "$C/c.out" ]; } \
+  && ok "C12: on のグロブは、合わないディレクトリの変更では検査を選ばない" || ng "C12"
 
 echo
 echo "tests/task-scope.sh: pass=$passed fail=$failed"

@@ -290,17 +290,28 @@ scope_strings() { # file key
     }
   ' "$1"
 }
-# paths のグロブに合うか。on と同じく `*` は / もまたぐ。末尾 / はその下全部、ディレクトリ名だけならその下も合う。
-# `**/` は 0 段のディレクトリにも合う（src/**/x.ts は src/x.ts にも合う）。先頭の ./ は落とす。
+# paths のグロブに合うか。on と同じく `*` は / もまたぐ。末尾 / はその下全部、ディレクトリ名だけならその下も合う
+# （グロブを含んでいても。src/**/dir は src/a/dir/f.ts に合う）。`**/` は 0 段のディレクトリにも合う
+# （src/**/x.ts は src/x.ts に、src/**/dir/ は src/dir/f.ts にも合う）。先頭の ./ は落とす。
 in_scope() { # <ファイル>   SCOPE_PATHS（1 行 1 グロブ）と照らす
-  local f="$1" p q
+  local f="$1" p q z s dir
   while IFS= read -r p; do
     p="${p#./}"
     [ -n "$p" ] || continue
-    case "$p" in */) case "$f" in "$p"*) return 0 ;; esac; continue ;; esac
-    for q in "$p" "${p//\/\*\*\//\/}" "${p#\*\*/}"; do
+    dir=0; case "$p" in */) dir=1; p="${p%/}" ;; esac
+    # `/**/` を `/` に詰めた形（0 段）。${p//…/…} は bash 3.2 だと置換後の文字列にバックスラッシュが残るので使わない。
+    z=""; s="$p"
+    while case "$s" in */\*\*/*) true ;; *) false ;; esac; do z="$z${s%%/\*\*/*}/"; s="${s#*/\*\*/}"; done
+    z="$z$s"
+    for q in "$p" "$z" "${p#\*\*/}" "${z#\*\*/}"; do
+      [ -n "$q" ] || continue
+      # クォートしない: その下を照らす分岐でも、グロブをグロブとして効かせる。
       # shellcheck disable=SC2254
-      case "$f" in $q|"$q"/*) return 0 ;; esac
+      if [ "$dir" = 1 ]; then
+        case "$f" in $q/*) return 0 ;; esac
+      else
+        case "$f" in $q|$q/*) return 0 ;; esac
+      fi
     done
   done <<EOF_SCOPE
 $SCOPE_PATHS
@@ -341,9 +352,11 @@ affected() { # <パス…（空白区切り。末尾 / はその下全部、* �
   [ "${#pats[@]}" -gt 0 ] || return 1   # bash 3.2 は空の配列を "${pats[@]}" で展開すると set -u で落ちる
   while IFS= read -r f; do
     for p in "${pats[@]}"; do
-      case "$p" in */) case "$f" in "$p"*) return 0 ;; esac ;; esac
+      # クォートしない: 末尾 / やその下を照らす分岐でも、グロブをグロブとして効かせる（2.6.0。src/**/dir/ が src/a/dir/f に合う）。
       # shellcheck disable=SC2254
-      case "$f" in $p|"$p"/*) return 0 ;; esac
+      case "$p" in */) case "$f" in $p*) return 0 ;; esac ;; esac
+      # shellcheck disable=SC2254
+      case "$f" in $p|$p/*) return 0 ;; esac
     done
   done <<EOF_CHANGED
 $CHANGED

@@ -49,6 +49,8 @@ check on "bin/harness tests/seed-case.sh" "seed case collision (unit)"   "bash t
 check on "bin/ harness/ VERSION CHANGELOG.md .gitattributes tests/source-cache.sh" "source cache follows origin"  "bash tests/source-cache.sh"
 # lockfile 方式（1.0.0。決定 0013）: 配布物はコミットせず、install が manifest に固定した版を入れる。
 check on "bin/ harness/ VERSION CHANGELOG.md .gitattributes tests/lockfile.sh" "lockfile scenarios"          "bash tests/lockfile.sh"
+# SessionStart の出力は NEXT の見出しだけ（2.5.2。/clear・compact・resume のたびに文脈に入るので短く保つ）。
+check on "harness/scripts/session-start.sh tests/session-start.sh" "session-start output is short"  "bash tests/session-start.sh"
 # push の前にセキュリティレビューの結果を確かめる関門（1.2.0。決定 0014）
 check on "harness/adapters/claude/push-gate.sh tests/push-gate.sh" "push gate scenarios"         "bash tests/push-gate.sh"
 # 公開してはいけないもの（パス・メールアドレス・トークン・非公開リンク。固有名は一覧があれば）を stage した差分で止める。
