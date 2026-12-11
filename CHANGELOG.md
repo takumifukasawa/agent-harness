@@ -3,6 +3,15 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.8.1] - 2026-12-11
+
+- 修正: **2.8.0 から、`harness check` の中で回る `doctor` の WARN が見えなくなっていた。** 通った検査の出力を出さないようにしたため。通った検査でも、行頭が `WARN` の行だけは出すようにした。
+- 追加: **`related` で関係するテストだけを選ぶ検査があり、`related` の無い `on` だけの検査が 1 つも無ければ、`harness doctor` が WARN を出す。** 設定・依存・CSS など import でつながらない変更で壊れても、`--full`（計画の最終レビューの前・リリースの前）まで気付かないため。2.8.0 で push の関門が `--full` を求めなくなり、気付くのがさらに遅れる。要らないと判断したプロジェクトは `.harness/checks.sh` の先頭に `RELATED_FULL_CHECK=none` を書く。検査が 0 件のときの NOTE の案内先に `harness` スキルを足した（既存のプロジェクトの `checks.sh` 冒頭のコメントは update で新しくならないため）。
+- 回帰: `tests/check-runner.sh` C59・C60、`tests/doctor.sh` P2。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。コミットに出るのは `.harness/manifest.json` と `AGENTS.md`。
+  2. `harness check` か `harness doctor` に「related で関係するテストだけを選ぶ検査があるが」の WARN が出たら、→ の直し方に従って `.harness/checks.sh` に検査を足し、コミットする（要らないなら `RELATED_FULL_CHECK=none`）。
+
 ## [2.8.0] - 2026-12-11
 
 - 変更: **push の関門は、既定ではフルの検査（`harness check --full`）を求めない**（[決定 0015](docs/decisions/0015-revisit-check-speed.md) の追補）。push のたびに全部の検査を回すと、反復が遅くなりトークンも膨らむため。`--full` は計画の最終レビューの前とリリースの前に回す。push のたびに求めるなら `.harness/checks.sh` の先頭に `PUSH_FULL_CHECK=always` を書く（`on` を書いた検査があるときだけ効く。clone ごとに変えるなら `git config harness.pushRequiresCheck true` / `false`。git config が優先）。レビュー済みの印・リンクの検査・leak-audit は変わらない。`harness doctor` が今の設定を INFO で出す。agent-harness リポジトリ自身は `always` にした（main への push が自動 update で全導入先に配られるため）。

@@ -45,6 +45,8 @@ FAST=0; ONLY=""; CLI_JOBS=""; FULL=0; SINCE=""
 # 通った検査の出力は出さない（2.8.0。読むのは失敗した検査の出力だけで、通った分はトークンを食うだけ）。
 # --verbose か HARNESS_CHECK_VERBOSE=1 で、今までどおり全部を流す（長い検査の途中経過を見たいとき）。
 VERBOSE="${HARNESS_CHECK_VERBOSE:-0}"
+# 通った検査でも、行頭が WARN の行だけは出す（2.8.1。doctor の WARN など「直した方がよいもの」を隠さない）
+WARN_RE='^[[:space:]]*WARN([[:space:]:]|$)'
 while [ $# -gt 0 ]; do
   case "$1" in
     --fast) FAST=1; shift ;;
@@ -436,7 +438,7 @@ EOF_REL
     log="$(mktemp)" || { echo "harness check: mktemp に失敗した（検査の出力の置き場）" >&2; exit 2; }
     SERIAL_LOG="$log"   # 中断されたら cleanup が消す
     (cd "$ROOT" && bash -c "$cmd") >"$log" 2>&1 || rc=$?
-    [ "$rc" -eq 0 ] || cat "$log"
+    if [ "$rc" -eq 0 ]; then grep -E "$WARN_RE" "$log"; else cat "$log"; fi
     rm -f "$log"; SERIAL_LOG=""
   fi
   record "$name" "$cmd" "$rc" $((SECONDS - start))
@@ -483,7 +485,7 @@ run_queue() {
       while [ "$printed" -lt "$launched" ] && [ -f "$tmpd/$printed.done" ]; do
         printf '── %s\n' "${Q_NAME[$printed]}"
         read -r rc sec <"$tmpd/$printed.done"
-        { [ "$VERBOSE" = 1 ] || [ "$rc" -ne 0 ]; } && cat "$tmpd/$printed.log"
+        if [ "$VERBOSE" = 1 ] || [ "$rc" -ne 0 ]; then cat "$tmpd/$printed.log"; else grep -E "$WARN_RE" "$tmpd/$printed.log"; fi
         record "${Q_NAME[$printed]}" "${Q_CMD[$printed]}" "$rc" "$sec"
         printed=$((printed + 1))
       done
@@ -557,7 +559,7 @@ if [ "$FAST" = 0 ] && [ "$product" -eq 0 ] && [ "$unaffected" -eq 0 ]; then
   echo "  NOTE: プロダクトの検査が 0 件。この pass は何も保証しない。"
   echo "    エージェントへ: このタスクの完了報告の前に、プロジェクトのテスト・lint・型検査のコマンド"
   echo "    （package.json の scripts、Makefile など）を .harness/checks.sh に check \"<表示名>\" \"<コマンド>\" の形で"
-  echo "    登録し、harness check でこの NOTE が消えたことを確かめる（例は同ファイル冒頭のコメント）。確認は求めない。"
+  echo "    登録し、harness check でこの NOTE が消えたことを確かめる（例は同ファイル冒頭のコメントと .agents/skills/harness/SKILL.md の「別のプロジェクトへ入れる」の 1）。確認は求めない。"
   echo "    テスト基盤が無ければ登録も導入もせず、完了報告に 1 行書く。"
 fi
 [ -n "$STALE_MSG" ] && echo "  $STALE_MSG"

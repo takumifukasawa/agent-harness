@@ -774,6 +774,39 @@ if [ -f "$ROOT/.harness/checks.sh" ]; then
   report INFO "push の前の harness check --full: ${pf}" "$pf_fix"
 fi
 
+# ---------------------------------------------------------------- related だけで全体を回す検査が無い（2.8.1）
+# related は import をたどって関係するテストを選ぶので、設定・依存・CSS の変更では選び損ねる。そのパスを on に書いた
+# related の無い検査が無いと、そうした変更で壊れても --full（計画の最終レビューの前・リリースの前）まで気付かない。
+# check の行頭のキーワード（fast / serial / on "…" / related "…"）だけを読む。表示名やコマンドの中の語は見ない。
+if [ -f "$ROOT/.harness/checks.sh" ]; then
+  rf_rel=0; rf_on_only=0
+  while IFS= read -r rf_l; do
+    rf_l="${rf_l#"${rf_l%%[![:space:]]*}"}"
+    case "$rf_l" in check[[:space:]]*) rf_l="${rf_l#check}" ;; *) continue ;; esac
+    rf_has_on=0; rf_has_rel=0
+    while :; do
+      rf_l="${rf_l#"${rf_l%%[![:space:]]*}"}"
+      case "$rf_l" in
+        fast[[:space:]]*) rf_l="${rf_l#fast}" ;;
+        serial[[:space:]]*) rf_l="${rf_l#serial}" ;;
+        on[[:space:]]*|related[[:space:]]*)
+          case "$rf_l" in on*) rf_has_on=1; rf_l="${rf_l#on}" ;; *) rf_has_rel=1; rf_l="${rf_l#related}" ;; esac
+          rf_l="${rf_l#"${rf_l%%[![:space:]]*}"}"
+          rf_q="${rf_l:0:1}"
+          case "$rf_q" in \"|\') rf_l="${rf_l:1}"; rf_l="${rf_l#*"$rf_q"}" ;; *) break ;; esac ;;
+        *) break ;;
+      esac
+    done
+    [ "$rf_has_rel" = 1 ] && rf_rel=1
+    [ "$rf_has_on" = 1 ] && [ "$rf_has_rel" = 0 ] && rf_on_only=1
+  done <"$ROOT/.harness/checks.sh"
+  if [ "$rf_rel" = 1 ] && [ "$rf_on_only" = 0 ] &&
+     ! grep -qE '^[[:space:]]*RELATED_FULL_CHECK=["'"'"']?none' "$ROOT/.harness/checks.sh" 2>/dev/null; then
+    report WARN "related で関係するテストだけを選ぶ検査があるが、設定・依存・CSS の変更で全体を回す検査（on だけで related の無い検査）が無い。import でつながらない変更で壊れても、--full（計画の最終レビューの前・リリースの前）まで気付かない" \
+      ".harness/checks.sh に、それらのパスを on に書いた related の無い検査を足す（例: check on \"package.json *.lock vite.config.ts src/**/*.css\" \"e2e (full)\" \"npx playwright test\"）。要らないと判断したなら、先頭に RELATED_FULL_CHECK=none を書く"
+  fi
+fi
+
 # ---------------------------------------------------------------- 集計
 echo
 echo "harness doctor: OK=$n_ok WARN=$n_warn FAIL=$n_fail INFO=$n_info"
