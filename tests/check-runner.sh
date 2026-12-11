@@ -346,6 +346,15 @@ run --verbose
 OUT="$(cd "$P" && HARNESS_CHECK_VERBOSE=1 bash "$RUNNER" --jobs 2 2>&1)"; RC=$?
 printf '%s' "$OUT" | grep -q 'out-ok' && ok "C58: HARNESS_CHECK_VERBOSE=1 でも（並列でも）出す" || ng "C58"
 
+# ---- C59〜C60: 通った検査でも行頭が WARN の行は出す（2.8.1。doctor の WARN を隠さない）----
+checks 'check "ok" "echo out-ok; echo \"WARN  something\"; echo \"  WARN: x\"; echo \"NOWARN\""'
+run
+{ [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q '^WARN  something' && printf '%s' "$OUT" | grep -q '^  WARN: x' \
+  && ! printf '%s' "$OUT" | grep -q 'out-ok' && ! printf '%s' "$OUT" | grep -q 'NOWARN'; } \
+  && ok "C59: 直列では通った検査の WARN の行だけを出す" || ng "C59"
+run --jobs 2
+{ printf '%s' "$OUT" | grep -q '^WARN  something' && ! printf '%s' "$OUT" | grep -q 'out-ok'; } && ok "C60: 並列でも同じ" || ng "C60"
+
 echo
 echo "tests/check-runner.sh: pass=$passed fail=$failed"
 [ "$failed" = 0 ] || { printf '  failed: %s\n' "${failed_names[@]}"; exit 1; }

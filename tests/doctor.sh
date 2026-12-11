@@ -1364,6 +1364,27 @@ expect_push_full_check_info() {
 }
 scenario "P1: push の前の --full の設定（既定 / checks.sh / git config）を INFO で見せる" setup_init expect_push_full_check_info
 
+# P2. related だけで全体を回す検査が無ければ WARN（2.8.1）。
+expect_related_without_full() {
+  local c="$PROJ/.harness/checks.sh" base
+  base="$(cat "$c")"
+  printf '%s\n%s\n' "$base" 'check on "src/" related "npx vitest related --run" "unit" "npx vitest run"' >"$c"
+  run_doctor
+  expect_out '^WARN  related で関係するテストだけを選ぶ検査があるが'
+  expect_out 'RELATED_FULL_CHECK=none'
+  printf '%s\n%s\n%s\n' "$base" 'check on "src/" related "npx vitest related --run" "unit" "npx vitest run"' 'check on "package.json" "unit (full)" "npx vitest run"' >"$c"
+  run_doctor
+  expect_not_out 'related で関係するテストだけを選ぶ'
+  printf '%s\n%s\n%s\n' 'RELATED_FULL_CHECK=none' "$base" 'check on "src/" related "npx vitest related --run" "unit" "npx vitest run"' >"$c"
+  run_doctor
+  expect_not_out 'related で関係するテストだけを選ぶ'
+  # 表示名・コマンドの中の related / on は見ない
+  printf '%s\n%s\n' "$base" 'check "related on stuff" "echo on related x"' >"$c"
+  run_doctor
+  expect_not_out 'related で関係するテストだけを選ぶ'
+}
+scenario "P2: related の検査だけで、全体を回す on だけの検査が無ければ WARN（足すか RELATED_FULL_CHECK=none で消える）" setup_init expect_related_without_full
+
 # ================================================================ 集計
 rm -rf "$SHARED" 2>/dev/null
 echo

@@ -10,7 +10,8 @@
 #   import をたどらない影響（文言・CSS・設定ファイル）は選べないので、それらのパスでも本来のコマンドが要るなら
 #   --full（最終レビューの前とリリースの前）に任せるか、それらのパスを on に書いた related の無い検査を別に足す
 #   （例: check on "package.json *.lock vite.config.ts src/**/*.css" "e2e (full)" "npx playwright test"。
-#   import でつながらない変更では、タスクごとの検査でも全体を回す）。消したファイルがあるときは本来のコマンドを回す。
+#   import でつながらない変更では、タスクごとの検査でも全体を回す。related を書いた検査があってこの検査が無いと、
+#   harness doctor が WARN を出す。要らないなら先頭に RELATED_FULL_CHECK=none）。消したファイルがあるときは本来のコマンドを回す。
 #   fast と related を両方書いた検査は、pre-commit（--fast）ではステージしたファイルだけを渡して回す
 #   （例: check fast related "npx prettier --check --ignore-unknown" "format" "npx prettier --check ."。
 #   ステージしたファイルが無ければ飛ばす）。リポジトリ全体を見る整形・lint を、コミットのたびに全体へかけない。
