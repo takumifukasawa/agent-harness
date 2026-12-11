@@ -71,7 +71,7 @@ title: <タイトル>
   - ...
 触ってよい範囲: src/api/**, spec/api/**
 やり方: TDD（失敗するテスト → 通す最小実装 → 整える）。各段階でコミット。コミットメッセージに task_id を入れる。
-検査: 終わったら `bash .harness/bin/harness check --since <start_commit>`（このタスクで変わったファイルに関係する検査だけ。`related` を書いた検査は関係するテストだけ）を**前面（フォアグラウンド）で**回し、出力を report に貼る。report の先頭に、検査したコミット（`git rev-parse HEAD`）、要約の行（`harness check: pass=… fail=…`）、落ちた検査ごとの分類（tech-debt に載った既知の失敗 / 単独で回し直して通った / このタスクのせい）を書く。`--full` は最終レビューの前と push の前に統括が回すので、実装役は付けない（遅い。決定 0015）。裏プロセスで走らせて自分の完了待ちにすると止まる。
+検査: 終わったら `bash .harness/bin/harness check --since <start_commit>`（このタスクで変わったファイルに関係する検査だけ。`related` を書いた検査は関係するテストだけ）を**前面（フォアグラウンド）で**回し、出力を report に貼る。report の先頭に、検査したコミット（`git rev-parse HEAD`）、要約の行（`harness check: pass=… fail=…`）、落ちた検査ごとの分類（tech-debt に載った既知の失敗 / 単独で回し直して通った / このタスクのせい）を書く。`--full` は最終レビューの前に統括が回すので、実装役は付けない（遅い。決定 0015）。裏プロセスで走らせて自分の完了待ちにすると止まる。
 CHANGELOG: 利用者に影響する変更を入れたら `CHANGELOG.md` の `[Unreleased]` に書く（挙動変更と「プロジェクト側で必要な作業」）。不要なら report に「不要」と書く。
 返すもの（これ以外は report に書く）: status(done|blocked|failed), commit, questions[], report_path, note_for_next
 report_path: .harness/state/reports/T03.md（コミットしない。.harness/state/ は gitignore 対象で、git add -f で入れない）

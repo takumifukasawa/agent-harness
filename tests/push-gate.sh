@@ -175,7 +175,12 @@ run_gate "git push" nojq;                  expect "P40: jq が無くても通す
 mkdir -p "$W/.harness" && printf '%s\n' 'check "all" "true"' >"$W/.harness/checks.sh"   # 追跡しない（検査の登録として置くだけ）
 run_gate "git push";                       expect "P45: checks.sh に on を書いた検査が無ければ、フルの検査を求めない（1.9.0）" allow
 printf '%s\n' 'check "all" "true"' 'check fast on "src/" "src" "true"' >"$W/.harness/checks.sh"
-run_gate "git push";                       expect "P41: on を書いた検査があれば、印があってもフルの検査の記録が無ければ止め、--full を言う" deny 'フルの検査が通っていない.*check --full'
+run_gate "git push";                       expect "P59: on があっても、PUSH_FULL_CHECK を書かなければフルの検査を求めない（2.8.0 の既定）" allow
+g -C "$W" config harness.pushRequiresCheck true
+run_gate "git push";                       expect "P60: git config harness.pushRequiresCheck true なら checks.sh に書かなくても求める" deny 'フルの検査が通っていない'
+g -C "$W" config --unset harness.pushRequiresCheck
+printf '%s\n' 'PUSH_FULL_CHECK=always' 'check "all" "true"' 'check fast on "src/" "src" "true"' >"$W/.harness/checks.sh"
+run_gate "git push";                       expect "P41: PUSH_FULL_CHECK=always で on を書いた検査があれば、印があってもフルの検査の記録が無ければ止め、--full を言う" deny 'フルの検査が通っていない.*check --full'
 printf '%s\t%s\n' "$(g -C "$W" rev-parse 'HEAD^{tree}')" now >>"$W/.git/harness-check-passed"
 run_gate "git push";                       expect "P42: 先端の中身（ツリー）にフルの検査の記録があれば通す" allow
 g -C "$W" commit -q --amend -m "i: メッセージだけ直す" && stamp
@@ -183,7 +188,7 @@ run_gate "git push";                       expect "P42b: メッセージだけ�
 printf 'i\n' >>"$W/a.sh" && g -C "$W" commit -q -am i && stamp
 run_gate "git push";                       expect "P43: 記録の後に中身を変えたコミットを足すと、記録は効かなくなる" deny 'フルの検査が通っていない'
 g -C "$W" config harness.pushRequiresCheck false
-run_gate "git push";                       expect "P44: git config harness.pushRequiresCheck false なら求めない" allow
+run_gate "git push";                       expect "P44: git config harness.pushRequiresCheck false なら PUSH_FULL_CHECK=always より優先して求めない" allow
 g -C "$W" config --unset harness.pushRequiresCheck
 
 # ---- 1.9.1: 関門は push するものだけを見る（worktree を共有する別の作業場のブランチで止めない）----

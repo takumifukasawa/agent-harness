@@ -755,6 +755,25 @@ if [ "$manifest_ok" = 1 ]; then
   fi
 fi
 
+# ---------------------------------------------------------------- push の前の --full（2.8.0。決定 0015 の追補）
+# 判定には数えない（設定の表示だけ）。読み方は harness/adapters/claude/push-gate.sh の push_full_check_mode と同じ
+# （互いを source しないので複製。片方を直したら両方を直す）。
+if [ -f "$ROOT/.harness/checks.sh" ]; then
+  pf_git="$(git -C "$ROOT" config --get harness.pushRequiresCheck 2>/dev/null || true)"
+  pf_file="$(sed -n 's/^[[:space:]]*PUSH_FULL_CHECK=["'"'"']\{0,1\}\([a-z]*\).*/\1/p' "$ROOT/.harness/checks.sh" 2>/dev/null | tail -1)"
+  case "$pf_git" in
+    true)  pf="求める（git config harness.pushRequiresCheck true。この clone だけ）" ;;
+    false) pf="求めない（git config harness.pushRequiresCheck false。この clone だけ）" ;;
+    *) if [ "$pf_file" = always ]; then pf="求める（.harness/checks.sh の PUSH_FULL_CHECK=always）"
+       else pf="求めない（既定。--full は計画の最終レビューの前とリリースの前に回す）"; fi ;;
+  esac
+  case "$pf" in
+    求める*) pf_fix="求めないなら .harness/checks.sh の PUSH_FULL_CHECK=always を消す（git config なら harness.pushRequiresCheck を外す）" ;;
+    *) pf_fix="push のたびに求めるなら .harness/checks.sh の先頭に PUSH_FULL_CHECK=always（on を書いた検査があるときだけ効く）" ;;
+  esac
+  report INFO "push の前の harness check --full: ${pf}" "$pf_fix"
+fi
+
 # ---------------------------------------------------------------- 集計
 echo
 echo "harness doctor: OK=$n_ok WARN=$n_warn FAIL=$n_fail INFO=$n_info"

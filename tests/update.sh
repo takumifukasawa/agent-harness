@@ -411,7 +411,8 @@ expect_cmd_shim() {
   t="$(mktemp)"; tr -d '\r' <"$f" >"$t"
   cmp -s "$f" "$t" && errors+=("harness.cmd が CRLF でない（cmd は LF だけの .cmd を読み違えることがある）")
   rm -f "$t"
-  LC_ALL=C grep -q '[^ -~]' "$f" && errors+=("harness.cmd に ASCII 以外の文字がある（cmd はコードページで読む）")
+  # CRLF の \r は [^ -~] に当たるので、外してから見る（mac の grep では外さないと必ず落ちた）
+  tr -d '\r' <"$f" | LC_ALL=C grep -q '[^ -~	]' && errors+=("harness.cmd に ASCII 以外の文字がある（cmd はコードページで読む）")
   grep -q 'HARNESS_BASH' "$f" || errors+=("harness.cmd が Git Bash を探していない（PATH の bash は WSL のことがある）")
   if command -v cmd.exe >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
     local sys gitdir

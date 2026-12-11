@@ -8,6 +8,9 @@
 # 並列数（決定 0015）。検査はどれも一時ディレクトリと使い捨ての HOME で動き、リポジトリに書き込まないので並列にできる。
 # 同時に走らせられない検査を足すときは check serial で登録する。直列で見たいときは harness check --jobs 1。
 CHECK_JOBS=auto
+# push のたびに --full を求める（2.8.0 から既定は求めない）。main への push は自動 update で全導入先に配られるので、
+# 飛ばした検査を必ず回してから上流に乗せる（決定 0015 の追補、決定 0021）。
+PUSH_FULL_CHECK=always
 
 check fast "bash syntax: bin/harness"     "bash -n bin/harness || { echo 'bin/harness に構文エラー。上の行番号を見る。'; exit 1; }"
 check fast "bash syntax: payload scripts" "for f in harness/scripts/*.sh harness/checks.seed.sh; do bash -n \"\$f\" || { echo \"\$f に構文エラー\"; exit 1; }; done"

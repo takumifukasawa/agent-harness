@@ -3,16 +3,20 @@
 # 書式:  check [fast] [serial] [on "<パス…>"] [related "<コマンド>"] "<表示名>" "<コマンド>"
 #   fast を付けた検査は pre-commit（harness check --fast）でも走る。数秒で終わるものだけに付ける。
 #   on "<パス…>" を付けた検査は、そのパスが変わったときだけ普段の harness check で回る（時間のかかる検査に付ける。
-#   パスは広めに取る）。harness check --full では全部回る。on を付けた検査があると、push の前に --full が求められる。
+#   パスは広めに取る）。harness check --full では全部回る（計画の最終レビューの前とリリースの前に回す）。
 #   related "<コマンド>" を付けた検査は、harness check --since <ref>（実装役がタスクごとに回す軽い検査）のとき、
 #   本来のコマンドの代わりに「<コマンド> <変わったファイル…>」を回す。関係するテストだけを選べるツールに使う
 #   （例: related "npx vitest related --run --passWithNoTests"、related "npx jest --findRelatedTests --passWithNoTests"）。
 #   import をたどらない影響（文言・CSS・設定ファイル）は選べないので、それらのパスでも本来のコマンドが要るなら
-#   --full（最終レビューの前と push の前）に任せる。消したファイルがあるときは本来のコマンドを回す。
+#   --full（最終レビューの前とリリースの前）に任せるか、それらのパスを on に書いた related の無い検査を別に足す
+#   （例: check on "package.json *.lock vite.config.ts src/**/*.css" "e2e (full)" "npx playwright test"。
+#   import でつながらない変更では、タスクごとの検査でも全体を回す）。消したファイルがあるときは本来のコマンドを回す。
 #   fast と related を両方書いた検査は、pre-commit（--fast）ではステージしたファイルだけを渡して回す
 #   （例: check fast related "npx prettier --check --ignore-unknown" "format" "npx prettier --check ."。
 #   ステージしたファイルが無ければ飛ばす）。リポジトリ全体を見る整形・lint を、コミットのたびに全体へかけない。
 #   並列に回すなら、このファイルの先頭（最初の check より前）に CHECK_JOBS=auto（または数）を書く。
+#   push のたびに --full（全部）を通すことを求めるなら、先頭に PUSH_FULL_CHECK=always を書く（既定は求めない。2.8.0。
+#   on を書いた検査があるときだけ効く。この clone だけなら git config harness.pushRequiresCheck true / false）。
 #   他の検査と同時に走らせられない検査（同じポート・固定の一時ファイル・同じ DB を使う）は
 #   check serial "<表示名>" "<コマンド>" で登録する。既定は直列。
 #   一時ファイルは固定のパス（/tmp/build.log など）に書かず、mktemp か作業ツリーの下に置く。git worktree で
@@ -38,6 +42,5 @@
 check fast "docs index exists" "test -f docs/README.md || { echo 'docs/README.md が無い。docs の索引。agent-harness の docs-template/README.md から作る。'; exit 1; }"
 # doctor は普段の check のたびに回る。プロセスの起動が遅い PC で重ければ、on ".harness/ .githooks/ .claude/ .agents/
 # .codex/ AGENTS.md CLAUDE.md docs/roles/" を付けて、それらが変わったときだけ回すこともできる（--full では必ず回る）。
-# ただし on を 1 つでも書くと push の前に --full が要るようになり、git の設定（hooksPath）など作業ツリーの外の
-# 問題に気付くのが --full まで遅れる。
+# ただし git の設定（hooksPath）など作業ツリーの外の問題に気付くのが --full まで遅れる。
 check      "doctor: FAIL 0"    "bash .harness/bin/harness doctor || { echo 'doctor が FAIL を報告した。上の FAIL 行の「→」に従って直す。'; exit 1; }"

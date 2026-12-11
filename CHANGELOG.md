@@ -3,6 +3,18 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.8.0] - 2026-12-11
+
+- 変更: **push の関門は、既定ではフルの検査（`harness check --full`）を求めない**（[決定 0015](docs/decisions/0015-revisit-check-speed.md) の追補）。push のたびに全部の検査を回すと、反復が遅くなりトークンも膨らむため。`--full` は計画の最終レビューの前とリリースの前に回す。push のたびに求めるなら `.harness/checks.sh` の先頭に `PUSH_FULL_CHECK=always` を書く（`on` を書いた検査があるときだけ効く。clone ごとに変えるなら `git config harness.pushRequiresCheck true` / `false`。git config が優先）。レビュー済みの印・リンクの検査・leak-audit は変わらない。`harness doctor` が今の設定を INFO で出す。agent-harness リポジトリ自身は `always` にした（main への push が自動 update で全導入先に配られるため）。
+- 変更: **`harness check` は通った検査の出力を出さない。** 見出しと `PASS (Ns)` の行だけを出し、落ちた検査の出力は全部出す。通った検査の出力はトークンを食うだけだったため。`--verbose` か `HARNESS_CHECK_VERBOSE=1` で今までどおり全部を流す（長い検査の途中経過を見たいとき）。
+- 文言: 共通ルール・`harness` スキル・task-orchestrate・実装役の役割文・`checks.seed.sh` の例から「push の前に `--full`」を外した。`checks.seed.sh` に、import でつながらない変更（設定・依存・CSS）で全体を回す検査の書き方の例を足した。
+- 回帰: `tests/push-gate.sh` P41・P44・P59・P60、`tests/check-runner.sh` C55〜C58、`tests/doctor.sh` P1。
+- 修正（テスト）: `tests/update.sh` U17 が mac で必ず落ちていた。ASCII 以外の文字を探す `[^ -~]` が CRLF の `\r` に当たっていた（2.7.1 で入った検査）。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。コミットに出るのは `.harness/manifest.json` と `AGENTS.md`。
+  2. **push の前の `--full` が要るプロジェクトだけ**、`.harness/checks.sh` の先頭（最初の `check` より前）に `PUSH_FULL_CHECK=always` を書いてコミットする。書かなければ push では求められなくなる（`harness doctor` の INFO 行で今の設定を確かめられる）。
+  3. 任意: `related` で関係するテストだけを選ぶ検査があり、設定・依存・CSS の変更でも全体を回したいなら、それらのパスを `on` に書いた `related` の無い検査を足す（例: `check on "package.json *.lock vite.config.ts src/**/*.css" "e2e (full)" "npx playwright test"`）。
+
 ## [2.7.1] - 2026-12-10
 
 - 修正: **Windows で見つかった 6 件**（[計画](docs/plans/active/auto-update.md)のタスク 5。2026-12-10 に Windows 11・Git Bash 5.2 の実機で確認）。

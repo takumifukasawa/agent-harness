@@ -1350,6 +1350,20 @@ expect_manifest_path_injection() {
 }
 scenario "認可回帰: manifest 由来のパスは直し方にクオートなしで埋め込まれない" setup_manifest_path_injection expect_manifest_path_injection
 
+# P1. push の前の --full の設定を INFO で見せる（2.8.0。判定には数えない）。
+expect_push_full_check_info() {
+  run_doctor
+  expect_code 0
+  expect_out '^INFO  push の前の harness check --full: 求めない（既定'
+  printf '%s\n' 'PUSH_FULL_CHECK=always' >>"$PROJ/.harness/checks.sh"
+  run_doctor
+  expect_out '^INFO  push の前の harness check --full: 求める（.harness/checks.sh の PUSH_FULL_CHECK=always）'
+  git -C "$PROJ" config harness.pushRequiresCheck false
+  run_doctor
+  expect_out '^INFO  push の前の harness check --full: 求めない（git config harness.pushRequiresCheck false'
+}
+scenario "P1: push の前の --full の設定（既定 / checks.sh / git config）を INFO で見せる" setup_init expect_push_full_check_info
+
 # ================================================================ 集計
 rm -rf "$SHARED" 2>/dev/null
 echo

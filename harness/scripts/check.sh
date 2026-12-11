@@ -16,7 +16,7 @@
 #            <ref>（タスクを始めたコミット）にする。さらに `related "<コマンド>"` を書いた検査は、本来のコマンドの
 #            代わりに「<コマンド> <変わったファイル…>」を回す（vitest related / jest --findRelatedTests など、関係する
 #            テストだけを選ぶコマンド）。消したファイルがあるときは選び損ねうるので本来のコマンドを回す。
-#            フルの検査の記録は残さない（完了の判定の最後と push の前は --full）。
+#            フルの検査の記録は残さない（計画の最終レビューの前とリリースの前は --full）。
 #            作業ツリーに .harness/state/task-scope.json（harness task start が書くタスクの範囲）があれば、検査に
 #            HARNESS_TASK_SCOPE=<その絶対パス> を渡し、paths の外の変更を `WARN out of scope: <file>` で言う（2.6.0。
 #            落とさない・検査の選び方は広げない。docs/spec/task-test-scope.md）。
@@ -42,10 +42,14 @@
 set -u
 
 FAST=0; ONLY=""; CLI_JOBS=""; FULL=0; SINCE=""
+# 通った検査の出力は出さない（2.8.0。読むのは失敗した検査の出力だけで、通った分はトークンを食うだけ）。
+# --verbose か HARNESS_CHECK_VERBOSE=1 で、今までどおり全部を流す（長い検査の途中経過を見たいとき）。
+VERBOSE="${HARNESS_CHECK_VERBOSE:-0}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --fast) FAST=1; shift ;;
     --full) FULL=1; shift ;;
+    --verbose) VERBOSE=1; shift ;;
     --since) [ $# -ge 2 ] && [ -n "$2" ] || { echo "harness check: --since の後ろにタスクを始めたコミット（ref）か auto を書く。例: --since auto（既定ブランチから分かれた点）、--since \$(git rev-parse HEAD) を始めに控えておく" >&2; exit 2; }
             SINCE="$2"; shift 2 ;;
     --since=*) SINCE="${1#--since=}"; shift ;;
@@ -55,7 +59,7 @@ while [ $# -gt 0 ]; do
     -j|--jobs) [ $# -ge 2 ] || { echo "harness check: $1 の後ろに並列数（数字か auto）を書く" >&2; exit 2; }
             CLI_JOBS="$2"; shift 2 ;;
     --jobs=*) CLI_JOBS="${1#--jobs=}"; shift ;;
-    *) echo "harness check: 知らない引数（$1）。使い方: harness check [--full] [--fast] [--since <ref>|auto] [--only '<表示名の一部>'] [--jobs N|auto]" >&2; exit 2 ;;
+    *) echo "harness check: 知らない引数（$1）。使い方: harness check [--full] [--fast] [--since <ref>|auto] [--only '<表示名の一部>'] [--jobs N|auto] [--verbose]" >&2; exit 2 ;;
   esac
 done
 if [ -n "$SINCE" ] && { [ "$FULL" = 1 ] || [ "$FAST" = 1 ]; }; then
@@ -87,11 +91,12 @@ fi
 # 同じ作業ツリーでフルの check が 2 つ同時に走ると、取り合って両方遅くなる（2026-11-24 に実際に起きた）。
 # 後から来た方は、先の check が終わるまで待つ。--fast（pre-commit）は軽いので取らない（重い check の後ろで
 # コミットを待たせない）。持ち主のプロセスがもう無いロックは引き継ぐ。HARNESS_CHECK_NO_LOCK=1 で取らない。
-LOCKDIR=""; QUEUE_PIDS=""; QUEUE_TMPD=""
+LOCKDIR=""; QUEUE_PIDS=""; QUEUE_TMPD=""; SERIAL_LOG=""
 cleanup() {
   local p
   for p in $QUEUE_PIDS; do kill "$p" 2>/dev/null; done
   [ -n "$QUEUE_TMPD" ] && rm -rf "$QUEUE_TMPD"
+  [ -n "$SERIAL_LOG" ] && rm -f "$SERIAL_LOG"
   if [ -n "$LOCKDIR" ] && [ "$(cat "$LOCKDIR/pid" 2>/dev/null)" = "$$" ]; then rm -rf "$LOCKDIR"; fi
 }
 trap cleanup EXIT
@@ -424,8 +429,16 @@ EOF_REL
     Q_NAME+=("$name"); Q_CMD+=("$cmd"); Q_SERIAL+=("$serial"); return
   fi
   printf '── %s\n' "$name"
-  local start=$SECONDS rc=0
-  (cd "$ROOT" && bash -c "$cmd") || rc=$?
+  local start=$SECONDS rc=0 log
+  if [ "$VERBOSE" = 1 ]; then
+    (cd "$ROOT" && bash -c "$cmd") || rc=$?
+  else
+    log="$(mktemp)" || { echo "harness check: mktemp に失敗した（検査の出力の置き場）" >&2; exit 2; }
+    SERIAL_LOG="$log"   # 中断されたら cleanup が消す
+    (cd "$ROOT" && bash -c "$cmd") >"$log" 2>&1 || rc=$?
+    [ "$rc" -eq 0 ] || cat "$log"
+    rm -f "$log"; SERIAL_LOG=""
+  fi
   record "$name" "$cmd" "$rc" $((SECONDS - start))
 }
 
@@ -469,8 +482,8 @@ run_queue() {
     if [ -f "$tmpd/$printed.done" ]; then
       while [ "$printed" -lt "$launched" ] && [ -f "$tmpd/$printed.done" ]; do
         printf '── %s\n' "${Q_NAME[$printed]}"
-        cat "$tmpd/$printed.log"
         read -r rc sec <"$tmpd/$printed.done"
+        { [ "$VERBOSE" = 1 ] || [ "$rc" -ne 0 ]; } && cat "$tmpd/$printed.log"
         record "${Q_NAME[$printed]}" "${Q_CMD[$printed]}" "$rc" "$sec"
         printed=$((printed + 1))
       done
@@ -491,7 +504,7 @@ echo "harness check: pass=$pass fail=$fail skipped=$skipped  (${SECONDS}s)"
 if [ "$CHANGED_MODE" = 1 ] && [ -n "$SINCE" ]; then
   echo "  ${SINCE}${SINCE_NOTE:+（--since auto: ${SINCE_NOTE}）} からの差分に関係する検査だけ回した（変わったファイル $(printf '%s' "$CHANGED" | awk 'NF' | wc -l | tr -d ' ') 件。飛ばした検査 ${unaffected} 件。関係するテストだけ選んだ検査 ${related_n} 件）。"
   [ "$DELETED" = 1 ] && echo "  消したファイルがあるので、related を書いた検査も本来のコマンドで回した。"
-  echo "  タスク単位の軽い検査。import をたどらない影響（文言・CSS・設定）は拾えないので、最終レビューの前と push の前に harness check --full を回す。"
+  echo "  タスク単位の軽い検査。import をたどらない影響（文言・CSS・設定）は拾えないので、計画の最終レビューの前とリリースの前に harness check --full を回す（push の関門が求めたときも）。"
   if [ "$SCOPE_STATE" = ok ]; then
     echo "  タスクの範囲（${SCOPE_TASK:-不明}）: 範囲の外の変更 ${SCOPE_OUT_N} 件（WARN。落とさない）。検査に HARNESS_TASK_SCOPE=.harness/state/task-scope.json を渡した。"
   fi
@@ -500,7 +513,7 @@ elif [ "$FAST" = 1 ] && { [ "$related_n" -gt 0 ] || [ "$unaffected" -gt 0 ]; }; 
 elif [ "$FAST" = 1 ] && [ "$STAGED_DELETED" = 1 ]; then
   echo "  ステージした削除があるので、related を書いた fast の検査も本来のコマンドで回した。"
 elif [ "$CHANGED_MODE" = 1 ]; then
-  echo "  差分に関係する検査だけ回した（変わったファイル $(printf '%s' "$CHANGED" | awk 'NF' | wc -l | tr -d ' ') 件。関係しないので飛ばした検査 ${unaffected} 件）。全部回すのは harness check --full（push の前に要る）。"
+  echo "  差分に関係する検査だけ回した（変わったファイル $(printf '%s' "$CHANGED" | awk 'NF' | wc -l | tr -d ' ') 件。関係しないので飛ばした検査 ${unaffected} 件）。全部回すのは harness check --full（計画の最終レビューの前とリリースの前。push の関門が求めたときも）。"
 fi
 # フルの検査が全部通ったら、検査した中身（追跡しているファイルのツリー）のハッシュを記録する（push の関門が
 # push する先端のツリーと照らす。決定 0015）。ツリーで持つので、検査の後に中身を変えずにコミットしたり、
