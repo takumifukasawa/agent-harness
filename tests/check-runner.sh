@@ -333,6 +333,19 @@ rm -f "$U/rel.out"; OUT="$(cd "$U" && HARNESS_BASE_BRANCH=main bash "$RUNNER" --
 { [ "$RC" -eq 2 ] && [ ! -f "$U/rel.out" ] && printf '%s' "$OUT" | grep -q '共通の履歴が無い'; } \
   && ok "C54: 既定ブランチの外で既定ブランチと共通の履歴が無ければ、今までどおり exit 2（タスクのコミットを黙って外さない）" || ng "C54"
 
+# ---- C55〜C58: 通った検査の出力は出さず、落ちた検査の出力だけを出す（2.8.0。トークンを食うだけなので）----
+checks 'check "ok" "echo out-ok"' 'check "ng" "echo out-ng; exit 1"'
+run
+{ [ "$RC" -eq 1 ] && ! printf '%s' "$OUT" | grep -q 'out-ok' && printf '%s' "$OUT" | grep -q 'out-ng' \
+  && printf '%s' "$OUT" | grep -q '^── ok$'; } && ok "C55: 直列では通った検査の出力を出さず（見出しと PASS は出す）、落ちた検査の出力は出す" || ng "C55"
+run --jobs 2
+{ [ "$RC" -eq 1 ] && ! printf '%s' "$OUT" | grep -q 'out-ok' && printf '%s' "$OUT" | grep -q 'out-ng'; } \
+  && ok "C56: 並列でも同じ" || ng "C56"
+run --verbose
+{ printf '%s' "$OUT" | grep -q 'out-ok' && printf '%s' "$OUT" | grep -q 'out-ng'; } && ok "C57: --verbose なら通った検査の出力も出す" || ng "C57"
+OUT="$(cd "$P" && HARNESS_CHECK_VERBOSE=1 bash "$RUNNER" --jobs 2 2>&1)"; RC=$?
+printf '%s' "$OUT" | grep -q 'out-ok' && ok "C58: HARNESS_CHECK_VERBOSE=1 でも（並列でも）出す" || ng "C58"
+
 echo
 echo "tests/check-runner.sh: pass=$passed fail=$failed"
 [ "$failed" = 0 ] || { printf '  failed: %s\n' "${failed_names[@]}"; exit 1; }

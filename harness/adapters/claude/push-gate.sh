@@ -32,6 +32,16 @@ set -u
 
 STAMP_NAME="harness-push-reviewed"
 
+# push の前にフルの検査を求めるか（always / never）。git config > checks.sh の PUSH_FULL_CHECK > 既定 never（2.8.0）。
+# checks.sh は source しない（check() が走る）。行頭の PUSH_FULL_CHECK=… だけを読む。
+push_full_check_mode() { # <作業ツリー>
+  local v
+  v="$(git -C "$1" config --get harness.pushRequiresCheck 2>/dev/null || true)"
+  case "$v" in true) echo always; return ;; false) echo never; return ;; esac
+  v="$(sed -n 's/^[[:space:]]*PUSH_FULL_CHECK=["'"'"']\{0,1\}\([a-z]*\).*/\1/p' "$1/.harness/checks.sh" 2>/dev/null | tail -1)"
+  case "$v" in always) echo always ;; *) echo never ;; esac
+}
+
 # 未 push のコミットを持つ、ローカルのブランチ・タグ・HEAD の先端（重複なし）。HEAD を含めるのは、
 # detached HEAD や rebase 中に `git push origin HEAD:main` するときのため。rev-list は 1 回だけ起動する
 # （ref ごとに起動すると、タグの多いリポジトリで hook の timeout を超え、超えると素通りになる）。
@@ -340,20 +350,22 @@ gate_repo() { # <リポジトリのディレクトリ> <push される ref（空
     # shellcheck disable=SC2086
     links="$(claude_links "$dir" $tips)"
     [ -n "$links" ] && deny "agent-harness: push-gate: push するコミットに claude.ai のリンク（セッション・artifact など）がある（$(printf '%s' "$links" | tr '\n' ';' | sed 's/"/ /g')）。${links_fix}"
-    # フルの検査（harness check --full）が push する先端で通っていること（1.8.0。決定 0015）。普段の check が
-    # 飛ばした検査を、上流に乗る前に一度は回すため。求めるのは .harness/checks.sh に on を書いた検査があるとき
-    # だけ（1.9.0）。on が無ければ普段の check が毎回全部回るので、push の前にもう一度回しても遅くなるだけ。
-    # git config harness.pushRequiresCheck false で外せる（フルの検査が長すぎるプロジェクトなど）。
+    # フルの検査（harness check --full）が push する先端で通っていること（1.8.0。決定 0015）。
+    # 2.8.0 から既定では求めない（決定 0015 の追補。フルは計画の最終レビューの前とリリースの前に回す。
+    # push のたびに求めると、検査の時間とトークンが反復ごとに膨らむ）。求めるのは次のどちらか:
+    #   git config harness.pushRequiresCheck true（その clone だけ。false なら checks.sh より優先して外す）
+    #   .harness/checks.sh の行頭に PUSH_FULL_CHECK=always（プロジェクトとして commit する）
+    # 求めるときも、on を書いた検査があるときだけ（1.9.0）。on が無ければ普段の check が毎回全部回る。
     if [ -f "$dir/.harness/checks.sh" ] &&
        grep -qE '^[[:space:]]*check([[:space:]]+(fast|serial))*[[:space:]]+on[[:space:]]' "$dir/.harness/checks.sh" 2>/dev/null &&
-       [ "$(git -C "$dir" config --get harness.pushRequiresCheck 2>/dev/null)" != false ]; then
+       [ "$(push_full_check_mode "$dir")" = always ]; then
       local unchecked=""
       local tr
       for t in $tips; do   # 記録は検査した中身（ツリー）のハッシュ。先端のツリーと照らす
         tr="$(git -C "$dir" rev-parse -q --verify "$t^{tree}" 2>/dev/null)"
         awk -F'\t' -v t="$tr" 't!="" && $1==t{f=1} END{exit f?0:1}' "$gd/harness-check-passed" 2>/dev/null || unchecked="$unchecked ${t:0:7}"
       done
-      [ -n "$unchecked" ] && deny "agent-harness: push-gate: push する先端でフルの検査が通っていない（${unchecked# }）。普段の harness check は差分に関係する検査だけなので、push の前に bash .harness/bin/harness check --full を回す（全部通れば検査した中身が記録され、その中身のコミットなら push できる）。落ちたら直してコミットし、レビューと印をやり直す。このプロジェクトで外すなら git config harness.pushRequiresCheck false。"
+      [ -n "$unchecked" ] && deny "agent-harness: push-gate: push する先端でフルの検査が通っていない（${unchecked# }）。普段の harness check は差分に関係する検査だけなので、push の前に bash .harness/bin/harness check --full を回す（全部通れば検査した中身が記録され、その中身のコミットなら push できる）。落ちたら直してコミットし、レビューと印をやり直す。このプロジェクトで求めないなら .harness/checks.sh の PUSH_FULL_CHECK=always を外す（この clone だけなら git config harness.pushRequiresCheck false）。"
     fi
     return 0
   fi
