@@ -3,6 +3,8 @@
 .harness/conflicts/
 .harness/source.local
 .harness/installed
+# Codex が .claude/agents から書き出す変換物（ハーネスの生成物ではない）
+/.codex/agents/
 # >>> agent-harness managed (do not commit; restore with: harness install)
 /.harness/bin/harness
 /.harness/bin/harness.cmd
