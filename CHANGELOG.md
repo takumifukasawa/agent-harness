@@ -3,6 +3,16 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.9.0] - 2026-12-18
+
+- 変更: **配布物の無い linked worktree で、main worktree のバージョンが worktree の固定と違っても、`harness bootstrap`（SessionStart hook）が配布物を入れる**（[決定 0022](docs/decisions/0022-bootstrap-installs-pinned-version.md)。[0019](docs/decisions/0019-bootstrap-worktree-from-main.md) の改訂）。入れるのは worktree の manifest に固定されたバージョン（分岐元の commit のもの）で、main worktree の CLI で `install` を回す。worktree 管理ツール（Orca など）は main worktree が今いるブランチではなく `origin/main` などから切るので、これまではバージョン違いで何も入らず、agent が案内の curl を選んで auto mode に止められていた。main worktree のバージョンが同じなら、これまでどおり写す。install にも失敗したら main の CLI での `install` だけを案内する（curl は勧めない）。
+- 変更: **`harness install` は、source（URL）のキャッシュに固定 commit がもうあれば fetch しない。** 同じ PC で一度入れたバージョンなら、ネットワークに出ずに終わる。
+- 変更: bootstrap を呼ぶ SessionStart hook の `timeout` を 10 秒から 60 秒にした（install で fetch が要る場合のため）。
+- 回帰: `tests/lockfile.sh` L19・L20。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。コミットに出るのは `.harness/manifest.json`、`AGENTS.md`、`.claude/settings.json`（hook の `timeout`）。
+  2. **worktree 管理ツールが切る分岐元のブランチ（`origin/main` など）に、この update を merge する。** 新しい worktree に届くのは、分岐元の commit に入った hook と固定バージョンだけ。2.5.0 より前の分岐元から切った worktree には bootstrap を呼ぶ hook が無いので、その worktree で一度だけ `bash <main worktree>/.harness/bin/harness install` を回す。
+
 ## [2.8.1] - 2026-12-11
 
 - 修正: **2.8.0 から、`harness check` の中で回る `doctor` の WARN が見えなくなっていた。** 通った検査の出力を出さないようにしたため。通った検査でも、行頭が `WARN` の行だけは出すようにした。

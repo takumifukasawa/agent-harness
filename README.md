@@ -87,7 +87,7 @@ harness status
 | `status` | 導入版、手で直したファイル（MODIFIED）の一覧 |
 | `update [--ref <tag>]` | 新版を取り込み、manifest の `source_commit` を書き換える（版を上げる）。CHANGELOG を表示し、手変更は保持して `.harness/conflicts/` に新版を置く |
 | `install` | manifest に固定された版をそのまま入れる。manifest は変えない（clone 直後、他の人が上げた版を pull した後） |
-| `bootstrap` | 配布物の無い linked worktree に、同じ版が入った main worktree から配布物を写す（ネットワークに出ない）。SessionStart hook が main worktree の CLI で呼ぶので、手で回すことはふつう無い（[決定 0019](docs/decisions/0019-bootstrap-worktree-from-main.md)） |
+| `bootstrap` | 配布物の無い linked worktree に、同じバージョンが入った main worktree から配布物を写す（ネットワークに出ない）。写せなければ worktree の固定バージョンを install する（[決定 0022](docs/decisions/0022-bootstrap-installs-pinned-version.md)）。SessionStart hook が main worktree の CLI で呼ぶので、手で回すことはふつう無い（[決定 0019](docs/decisions/0019-bootstrap-worktree-from-main.md)） |
 | `diff` | 手で直した管理ファイルの差分（上流に戻す候補） |
 | `upstream <path>...` | このリポジトリへ書き戻す（source がローカル clone のとき） |
 | `check [--fast]` | `.harness/checks.sh` に登録した検査を回す（`--fast` は pre-commit 用） |

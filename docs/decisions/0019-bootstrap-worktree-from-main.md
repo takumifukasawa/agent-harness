@@ -1,7 +1,7 @@
 # 0019: 配布物の無い linked worktree は、SessionStart hook が main worktree から写す
 
 - 日付: 2026-12-07
-- 状態: 採用（2.5.0）
+- 状態: 採用（2.5.0）。写せないときの扱いは [0022](0022-bootstrap-installs-pinned-version.md) で改訂（2.9.0。固定バージョンを install する）
 - 関係: 決定 0013（lockfile 方式）の「やり直す条件」、0016（pre-commit の入口）、0017（worktree の install の注意）
 
 ## 背景

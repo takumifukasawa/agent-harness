@@ -212,6 +212,11 @@ self_repo() {
   [ -n "$here" ] && [ -f "$here/../VERSION" ] && [ -d "$here/../harness" ] && (cd "$here/.." && pwd) || echo ""
 }
 
+# git URL の source を clone しておくキャッシュの場所
+source_cache_dir() { # <source URL>
+  printf '%s/.cache/agent-harness/%s' "$HOME" "$(printf '%s' "$1" | sha256sum | cut -c1-12)"
+}
+
 # source（ローカルパス or git URL）を解決し、ペイロードのあるディレクトリを返す
 # git URL の場合は ~/.cache/agent-harness/<hash> に clone / fetch する
 resolve_source() {
@@ -219,7 +224,7 @@ resolve_source() {
   if [ -d "$src" ]; then
     (cd "$src" && pwd); return
   fi
-  local cache="${HOME}/.cache/agent-harness/$(printf '%s' "$src" | sha256sum | cut -c1-12)"
+  local cache; cache="$(source_cache_dir "$src")"
   if [ ! -d "$cache/.git" ]; then
     info "fetching $src" >&2
     git clone --quiet "$src" "$cache" >&2 || die "clone に失敗: $src"
@@ -1049,7 +1054,13 @@ cmd_install() {
     local source source_from ref srcdir pinned
     IFS=$'\t' read -r source source_from <<<"$(effective_source)"
     ref="$(manifest_get source_ref)"
-    srcdir="$(resolve_source "$source" "$ref")"
+    # source が URL で、そのキャッシュに固定 commit がもうあれば fetch しない（固定 commit は動かないので、取り直す
+    # 意味が無い）。bootstrap が SessionStart hook から呼ぶので、ネットワークに出ずに数秒で終わらせたい（決定 0022）
+    srcdir=""
+    if [ ! -d "$source" ] && git -C "$(source_cache_dir "$source")" cat-file -e "${commit}^{commit}" 2>/dev/null; then
+      srcdir="$(source_cache_dir "$source")"
+    fi
+    [ -n "$srcdir" ] || srcdir="$(resolve_source "$source" "$ref")"
     git -C "$srcdir" cat-file -e "${commit}^{commit}" 2>/dev/null ||
       die "固定した版（source_commit=${commit}）が source（${source}）に無い。source の履歴が作り直された可能性がある。直し方: harness update で版を上げ直し、.harness/manifest.json の変更をコミットする"
     pinned="$(mktemp -d)"
@@ -1130,8 +1141,11 @@ cmd_bootstrap() {
   fix="bash \"$main/.harness/bin/harness\" install"
   pin="$(manifest_get source_commit)"
   here="$(tr -d '\r\n' <"$main/$INSTALLED_REL" 2>/dev/null || true)"
-  if [ -z "$pin" ] || [ "$pin" != "$here" ]; then
-    bootstrap_json "[harness] この worktree には配布物（スキル・CLI・push の関門）が無い。main worktree に入っている版（${here:-不明}）がこの worktree の固定（${pin:-無し}）と違うので写さなかった。直し方: $fix"
+  [ -n "$pin" ] || { bootstrap_json "[harness] この worktree には配布物（スキル・CLI・push の関門）が無い。manifest に固定したバージョン（source_commit）が無いので入れなかった。直し方: $fix"; return 0; }
+  # main worktree のバージョンがこの worktree の固定と違えば、固定したバージョンを install する（決定 0022）。
+  # worktree 管理ツールは main worktree が今いるブランチではなく origin/main などから切るので、違うのがふつう
+  if [ "$pin" != "$here" ]; then
+    bootstrap_install "$main" "$pin" "main worktree に入っているバージョン（${here:-不明}）と違う"
     return 0
   fi
   list="$(mktemp)"
@@ -1149,7 +1163,7 @@ cmd_bootstrap() {
   done <<<"$(manifest_entries)"
   if [ -n "$bad" ]; then
     rm -f "$list"
-    bootstrap_json "[harness] この worktree には配布物（スキル・CLI・push の関門）が無い。main worktree の次のファイルが固定した版と違う（手で直したか欠けている）ので写さなかった:${bad}。直し方: $fix"
+    bootstrap_install "$main" "$pin" "main worktree の次のファイルが固定したバージョンと違う（手で直したか欠けている）:${bad}"
     return 0
   fi
   while IFS= read -r p; do
@@ -1161,6 +1175,25 @@ cmd_bootstrap() {
   ctx=""
   [ -f "$ROOT/.harness/scripts/session-start.sh" ] && ctx="$(cd "$ROOT" && bash .harness/scripts/session-start.sh 2>/dev/null)"
   bootstrap_json "[harness] 配布物が無かったので main worktree から ${n} 件を写した（版 ${pin}。ネットワークは使っていない）。スキルが一覧に無ければ /reload-skills" "$ctx" reload
+}
+
+# main worktree からは写せないとき、main worktree の CLI でこの worktree の固定バージョンを install する（決定 0022）。
+# install は固定 commit の CLI を source から取り出して動かすので、main の CLI のバージョンには左右されない。
+# source のキャッシュに固定 commit があればネットワークに出ない（cmd_install）。install の出力は hook の JSON を
+# 壊さないようにすべて捨て、失敗したときだけ末尾を利用者に見せる。
+bootstrap_install() { # <main> <pin> <写せなかった理由>
+  local main="$1" pin="$2" why="$3" log ctx fix
+  fix="bash \"$main/.harness/bin/harness\" install"
+  log="$(mktemp)"
+  if (cd "$ROOT" && bash "$main/.harness/bin/harness" install) >"$log" 2>&1 </dev/null && [ -f "$ROOT/.harness/bin/harness" ]; then
+    rm -f "$log"
+    ctx=""
+    [ -f "$ROOT/.harness/scripts/session-start.sh" ] && ctx="$(cd "$ROOT" && bash .harness/scripts/session-start.sh 2>/dev/null)"
+    bootstrap_json "[harness] 配布物が無かったので、この worktree の固定バージョン（${pin}）を install した（main worktree から写さなかった理由: ${why}）。スキルが一覧に無ければ /reload-skills" "$ctx" reload
+  else
+    ctx="$(tail -n 3 "$log" | tr '\n' ' ')"; rm -f "$log"
+    bootstrap_json "[harness] この worktree には配布物（スキル・CLI・push の関門）が無い。main worktree から写せず（${why}）、固定バージョン（${pin}）の install にも失敗した: ${ctx}直し方: $fix"
+  fi
 }
 
 # SessionStart hook の JSON を 1 つ出す。systemMessage は利用者に見え、additionalContext は model の文脈に入る。
@@ -1221,7 +1254,7 @@ autoupdate_url() {
 }
 
 autoupdate_cache() { # url → resolve_source と同じキャッシュの場所
-  printf '%s' "${HOME}/.cache/agent-harness/$(printf '%s' "$1" | sha256sum | cut -c1-12)"
+  source_cache_dir "$1"
 }
 
 # 新版を確かめて latest に「commit<TAB>version」を書く。間引く（既定 15 分。--force で間引かない）。
