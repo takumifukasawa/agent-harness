@@ -13,6 +13,14 @@
 | `docs/roles/<role>.md` | `.agents/skills/role-<role>/SKILL.md` | `harness init/update` が生成（generated）。**`$role-implementer` のように明示呼び出しできることを実機で確認**。統括は `task-orchestrate` の手順で新しいスレッドから呼ぶ |
 | 役割ごとのモデル | `codex exec --model <MODEL>`（`-c model="..."` でも可） | **タスク単位で指定できる（2026-09-23、codex-cli 0.154.0 の `codex exec --help` で確認）**。Claude のサブエージェント単位の指定と同じ粒度なので、`stages.json` の `model` を両方のアダプタで同じように使える。以前ここは「Codex は指定できないので `inherit`」と書いていたが誤りだった |
 
+## 個人の hook の入口（2026-12-18、Codex CLI 0.178.0 / macOS 15.6.1 で実機確認。[決定 0023](../../../docs/decisions/0023-codex-entry-in-user-hooks.md)）
+
+- **信頼は `config.toml` の `[hooks.state."<キー>"] trusted_hash` に記録される（実機）。** キーは `<hooks.json のパス>:<event>:<i>:<j>`（例: `~/.codex/hooks.json:session_start:0:0`）。キーとハッシュは app-server の `hooks/list` で取れる。
+- **個人の hook（`$CODEX_HOME/hooks.json`）は、一度信頼すれば別のパスの worktree でも動く（実機）。** キーにプロジェクトのパスが入らないため。そのプロジェクトが trusted でなくても動いた。プロジェクトの hook はキーに worktree のパスが入るので、worktree ごとに信頼し直しになる（キーの形からの推測）。
+- **SessionStart hook の `additionalContext` は model に届く（実機）。** developer メッセージとして入る。
+- **SessionStart hook が置いたスキルは、その session では一覧に出ない（実機）。** 次の session から出る。`reloadSkills` にあたるものは見つからなかった。
+- `harness self-install` が個人の `hooks.json` に `harness user-hook session-start` / `pre-tool-use` を置く。利用者は `/hooks` で一度だけ信頼する。
+
 ## 実機で分かった落とし穴（2026-09-21）
 
 - **プロジェクトの `.codex/hooks.json` は、置いただけでは走らない。** 2 段階の信頼が要る:

@@ -15,7 +15,9 @@
 #   harness task   start|done <id> [--worktree <dir>]  # 所要時間の記録（docs/spec/task-timing.md）。start は
 #                                         # タスクの test_scope を <dir>（既定はここ）の .harness/state/task-scope.json に書く（docs/spec/task-test-scope.md）
 #   harness eta    [--json]               # 進捗と残り時間の推定を出す（docs/spec/task-timing.md）
-#   harness self-install [--dir <dir>]   # `harness` を PATH に置く（Windows は harness.cmd も）
+#   harness self-install [--dir <dir>] [--codex-home <dir>]...  # `harness` を PATH に置く（Windows は harness.cmd も）。
+#                                         # Codex の個人の hooks.json に user-hook を足す（決定 0023）
+#   harness user-hook session-start|pre-tool-use  # 個人の hook から呼ぶ。配布物が無ければ install し、deny を効かせる
 #   harness version
 #
 # source の解決順: 環境変数 HARNESS_SOURCE > .harness/source.local > .harness/manifest.json の source
@@ -2642,8 +2644,11 @@ cmd_version() {
 
 # `harness` を PATH 上に置く。Windows では harness.cmd も置き、PowerShell / cmd から使えるようにする。
 cmd_self_install() {
-  local dir=""
-  while [ $# -gt 0 ]; do case "$1" in --dir) dir="$2"; shift 2;; *) die "unknown option: $1";; esac; done
+  local dir="" codex_homes=() h
+  while [ $# -gt 0 ]; do case "$1" in
+    --dir) dir="$2"; shift 2;;
+    --codex-home) codex_homes+=("$2"); shift 2;;
+    *) die "unknown option: $1";; esac; done
   # 標準入力から実行中は BASH_SOURCE が無い。素に参照すると案内の die に届く前に落ちるので :- を付ける
   local me="${BASH_SOURCE[0]:-}"
   [ -f "$me" ] || die "標準入力から実行中は self-install できない。clone した bin/harness か、導入済みプロジェクトの .harness/bin/harness から実行する"
@@ -2666,14 +2671,97 @@ cmd_self_install() {
          info "  echo 'export PATH=\"$dir:\$PATH\"' >> ~/.bashrc"
        fi;;
   esac
+  # Codex の個人の hooks.json に user-hook を足す（決定 0023）。--codex-home が無ければ、$CODEX_HOME か ~/.codex が
+  # あるときだけ。プロジェクトの .codex/hooks.json は worktree ごとに信頼し直しが要るので、入口は個人の hook に置く
+  if [ "${#codex_homes[@]}" = 0 ]; then
+    h="${CODEX_HOME:-$HOME/.codex}"; [ -d "$h" ] && codex_homes=("$h")
+  fi
+  for h in ${codex_homes[@]+"${codex_homes[@]}"}; do
+    codex_user_hooks_install "$h" "$dir/harness"
+  done
+}
+
+# <codex home>/hooks.json に、user-hook を呼ぶ SessionStart と PreToolUse を 1 つずつ置く。前に置いたもの
+# （command に " user-hook " を含むもの）は差し替え、ほかの hook は残す。hook の定義が変わると Codex で信頼し直しに
+# なるので、command は「この CLI のパスで user-hook を呼ぶ」だけの固定の 1 行にする（中身は CLI の側で変える）。
+codex_user_hooks_install() { # <codex home> <harness のパス>
+  local home="$1" cli="$2" f ss pt
+  f="$home/hooks.json"
+  mkdir -p "$home"
+  ss="bash \"$cli\" user-hook session-start"
+  pt="bash \"$cli\" user-hook pre-tool-use"
+  if command -v node >/dev/null 2>&1; then
+    HU_FILE="$f" HU_SS="$ss" HU_PT="$pt" node -e '
+      const fs=require("fs"), f=process.env.HU_FILE;
+      let j={}; if (fs.existsSync(f)) { const t=fs.readFileSync(f,"utf8").trim(); if (t) j=JSON.parse(t); }
+      j.hooks=j.hooks||{};
+      const ours=h=>typeof h.command==="string"&&h.command.includes(" user-hook ");
+      for (const [ev,cmd,to] of [["SessionStart",process.env.HU_SS,60],["PreToolUse",process.env.HU_PT,10]]) {
+        const es=(j.hooks[ev]||[]).map(e=>({...e,hooks:(e.hooks||[]).filter(h=>!ours(h))})).filter(e=>e.hooks.length);
+        es.push({hooks:[{type:"command",command:cmd,timeout:to}]});
+        j.hooks[ev]=es;
+      }
+      fs.writeFileSync(f, JSON.stringify(j,null,2)+"\n");
+    ' || { info "Codex の hooks.json を書き換えられない（JSON として読めない？）: $f"; return 0; }
+  elif [ ! -s "$f" ]; then
+    printf '{\n  "hooks": {\n    "SessionStart": [{"hooks": [{"type": "command", "command": "%s", "timeout": 60}]}],\n    "PreToolUse": [{"hooks": [{"type": "command", "command": "%s", "timeout": 10}]}]\n  }\n}\n' \
+      "$(json_str "$ss")" "$(json_str "$pt")" >"$f"
+  else
+    info "node が無いので、既にある Codex の hooks.json（${f}）に足せない。hooks に次の 2 つを手で足す:"
+    info "  SessionStart: ${ss}（timeout 60）"
+    info "  PreToolUse:   ${pt}（timeout 10）"
+    return 0
+  fi
+  info "Codex の個人の hook を置いた: $f"
+  info "  Codex で /hooks を開き、user-hook の 2 つを信頼する（この PC で一度だけ。信頼するまで Codex はこの hook を実行しない）"
+}
+
+# harness user-hook <session-start|pre-tool-use> — 個人の hook（いまは Codex の ~/.codex/hooks.json）から呼ぶ（決定 0023）。
+# プロジェクトの hook は worktree ごとに信頼し直しが要り、配布物の無い worktree・clone ではそもそも無い。個人の hook は
+# 一度信頼すればどのプロジェクトでも動くので、ここを入口にする。標準入力は hook の JSON（cwd を使う）。
+#   session-start: ハーネスを入れたプロジェクト（.harness/manifest.json がある）で配布物が無ければ、固定バージョンを
+#                  install する。あれば session-start.sh の現在地を文脈に渡す。ハーネスの無いプロジェクトでは何も出さない
+#   pre-tool-use:  プロジェクトの .harness/scripts/codex-deny.sh に標準入力を渡す（無ければ素通り）
+cmd_user_hook() {
+  local ev="${1:-}" payload cwd root ctx log pin me fix
+  case "$ev" in session-start|pre-tool-use) ;; *) die "usage: harness user-hook session-start|pre-tool-use";; esac
+  payload="$(cat)"
+  cwd="$(printf '%s' "$payload" | tr -d '\n' | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+  [ -n "$cwd" ] && [ -d "$cwd" ] || cwd="$PWD"
+  root="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)" || return 0
+  [ -n "$root" ] && [ -f "$root/$MANIFEST_REL" ] || return 0
+  if [ "$ev" = pre-tool-use ]; then
+    [ -f "$root/.harness/scripts/codex-deny.sh" ] || return 0
+    printf '%s' "$payload" | (cd "$root" && bash .harness/scripts/codex-deny.sh)
+    return 0
+  fi
+  if [ -f "$root/.harness/scripts/session-start.sh" ]; then
+    ctx="$(cd "$root" && bash .harness/scripts/session-start.sh 2>/dev/null)"
+    [ -n "$ctx" ] && printf '{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "%s"}}\n' "$(json_str "$ctx")"
+    return 0
+  fi
+  me="${BASH_SOURCE[0]:-$0}"
+  fix="cd \"$root\" && bash \"$me\" install"
+  ROOT="$root"; pin="$(manifest_get source_commit)"
+  log="$(mktemp)"
+  if (cd "$root" && bash "$me" install) >"$log" 2>&1 </dev/null && [ -f "$root/.harness/bin/harness" ]; then
+    rm -f "$log"
+    ctx="$(cd "$root" && bash .harness/scripts/session-start.sh 2>/dev/null)"
+    bootstrap_json "[harness] 配布物が無かったので、固定バージョン（${pin:-?}）を install した。スキルは次の session から一覧に出る" \
+      "[harness] 配布物が無かったので、固定バージョン（${pin:-?}）を install した。この session ではスキルが一覧に出ない（Codex は開始後に置いたスキルを拾い直さない）。スキルを使うときは .agents/skills/<name>/SKILL.md を直接読む。
+${ctx}"
+  else
+    ctx="$(tail -n 3 "$log" | tr '\n' ' ')"; rm -f "$log"
+    bootstrap_json "[harness] この作業ツリーにはハーネスの配布物（スキル・CLI・deny）が無く、固定バージョン（${pin:-?}）の install に失敗した: ${ctx}直し方: $fix"
+  fi
 }
 
 usage() { # 冒頭のコメントをそのまま usage にする。標準入力から実行中は読み出せないので短縮版を出す
   local src="${BASH_SOURCE[0]:-}"
   if [ -n "$src" ] && [ -f "$src" ]; then
-    sed -n '2,20p' "$src" | sed 's/^# \{0,1\}//'
+    sed -n '2,22p' "$src" | sed 's/^# \{0,1\}//'
   else
-    echo "harness <init|update|install|bootstrap|status|diff|upstream|check|gc|doctor|task|eta|self-install|version>"
+    echo "harness <init|update|install|bootstrap|status|diff|upstream|check|gc|doctor|task|eta|self-install|user-hook|version>"
     echo "  標準入力から実行中のため詳しい usage を読み出せない。clone した bin/harness か、導入済みプロジェクトの .harness/bin/harness から実行する。"
   fi
 }
@@ -2682,7 +2770,8 @@ usage() { # 冒頭のコメントをそのまま usage にする。標準入力�
 maybe_delegate() {
   local cmd="${1:-}"
   # install は同梱コピーへ委譲しない（固定された版の CLI を source から取り出して使う。cmd_install）
-  case "$cmd" in init|install|bootstrap|self-install|version|--version|-v|""|help|-h|--help) return 0;; esac
+  # user-hook は個人の hook から PATH の harness で呼ばれる。古い同梱コピーは user-hook を知らないので委譲しない
+  case "$cmd" in init|install|bootstrap|self-install|user-hook|version|--version|-v|""|help|-h|--help) return 0;; esac
   # update の再実行（reexec_if_vendored）で来たときは、同梱コピーと同じ内容であることを
   # 再実行の前に確かめてある。同じ判定をもう一度やらない（same_script は git を 2 回起動する。
   # update 1 回で 3 回呼ばれていた分が、この行と VENDORED_SAME で 1 回になる。実測 2026-09-21）。
@@ -2715,6 +2804,7 @@ if [ "$HARNESS_SOURCED" = 0 ]; then
   case "${1:-}" in
     init)     shift; cmd_init "$@";;
     self-install) shift; cmd_self_install "$@";;
+    user-hook) shift; cmd_user_hook "$@";;
     update)   shift; cmd_update "$@";;
     install)  shift; cmd_install "$@";;
     bootstrap) shift; cmd_bootstrap "$@";;
