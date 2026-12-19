@@ -27,6 +27,7 @@
 | [0021](0021-auto-update-at-session-start.md) | 導入先のハーネスは、session の開始時に push 済みの新版へ自動で上げる（途中は知らせるだけ。source の作業ツリーは読まない） | 採用 | 2026-12-10 |
 | [0022](0022-bootstrap-installs-pinned-version.md) | bootstrap は、main worktree から写せなければ worktree の固定バージョン（分岐元のもの）を install する（source のキャッシュに固定 commit があれば fetch しない） | 採用 | 2026-12-18 |
 | [0023](0023-codex-entry-in-user-hooks.md) | Codex の入口は個人の hook（`~/.codex/hooks.json`）に置く。`self-install` が `harness user-hook` を呼ぶ hook を置き、利用者が `/hooks` で一度信頼する（worktree・clone でも install と deny が効く） | 採用 | 2026-12-18 |
+| [0024](0024-implementer-check-summary.md) | 実装役の検査は `harness check --task <ID>` 1 つにする。出力はログのファイルに書き、標準出力は 5 行以内の要約だけ。落ちた検査は 1 回だけ単独で回し直し、既知の失敗 / 単独で通った / このタスクのせい に機械で分類する | 採用 | 2026-12-19 |
 
 配管・ワークフローの個別の決定（配布方式、Windows 対応、再試行の方式 など 11 件）は `../../DESIGN.md` §10 の決定ログにある。新しい決定はここに 1 ファイルずつ足す。
 

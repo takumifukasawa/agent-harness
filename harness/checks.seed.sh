@@ -1,6 +1,6 @@
 # .harness/checks.sh — このプロジェクトの検査一覧（seed: プロジェクトが編集する。harness update は触らない）
 #
-# 書式:  check [fast] [serial] [on "<パス…>"] [related "<コマンド>"] "<表示名>" "<コマンド>"
+# 書式:  check [fast] [serial] [on "<パス…>"] [related "<コマンド>"] [rerun "<コマンド>"] "<表示名>" "<コマンド>"
 #   fast を付けた検査は pre-commit（harness check --fast）でも走る。数秒で終わるものだけに付ける。
 #   on "<パス…>" を付けた検査は、そのパスが変わったときだけ普段の harness check で回る（時間のかかる検査に付ける。
 #   パスは広めに取る）。harness check --full では全部回る（計画の最終レビューの前とリリースの前に回す）。
@@ -18,6 +18,10 @@
 #   並列に回すなら、このファイルの先頭（最初の check より前）に CHECK_JOBS=auto（または数）を書く。
 #   push のたびに --full（全部）を通すことを求めるなら、先頭に PUSH_FULL_CHECK=always を書く（既定は求めない。2.8.0。
 #   on を書いた検査があるときだけ効く。この clone だけなら git config harness.pushRequiresCheck true / false）。
+#   rerun "<コマンド>" を付けた検査は、harness check --task / --retry で落ちたときの回し直しにそのコマンドを使う
+#   （2.11.0。既定は同じコマンドをもう一度）。1 回目の出力のファイルのパスが HARNESS_CHECK_FAILED_LOG に入るので、
+#   落ちた spec だけを回し直せる（例: rerun "bash scripts/rerun-failed-e2e.sh"）。docs/tech-debt.md の「既知の失敗」を
+#   含む行に `<表示名>` を書いた検査は、回し直さずに「既知の失敗」と分類される（返済済の行は除く）。
 #   他の検査と同時に走らせられない検査（同じポート・固定の一時ファイル・同じ DB を使う）は
 #   check serial "<表示名>" "<コマンド>" で登録する。既定は直列。
 #   一時ファイルは固定のパス（/tmp/build.log など）に書かず、mktemp か作業ツリーの下に置く。git worktree で
