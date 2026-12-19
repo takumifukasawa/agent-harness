@@ -177,6 +177,11 @@ timings=""   # "<秒>\t<表示名>" の行を貯める。遅い順の要約に�
 FAST_WARN_SEC="${HARNESS_FAST_WARN_SEC:-5}"
 case "$FAST_WARN_SEC" in ''|*[!0-9]*) FAST_WARN_SEC=5 ;; esac
 slow_fast=""
+# 落ちた検査の出力がこの行数を超えたら、短い reporter にするよう最後に言う（2.12.0。決定 0025）。落ちた出力は
+# エージェントの context に載り、以降の全 turn で送り直される。判定はしない（落とさない）
+FAIL_OUT_MAX="${HARNESS_FAIL_OUTPUT_LINES:-200}"
+case "$FAIL_OUT_MAX" in ''|*[!0-9]*) FAIL_OUT_MAX=200 ;; esac
+big_fail=""
 
 # ---- 並列数（決定 0015）----
 # 優先順: --jobs > 環境変数 HARNESS_CHECK_JOBS > checks.sh の先頭に書いた CHECK_JOBS=N > 1（直列。従来どおり）。
@@ -491,12 +496,17 @@ EOF_REL
   rm -f "$log"; SERIAL_LOG=""
 }
 
+join_cl() { if [ -n "$1" ]; then printf '%s, %s' "$1" "$2"; else printf '%s' "$2"; fi; }
 record() { # <表示名> <コマンド> <終了コード> <秒> [<元の表示名> <rerun> <出力のファイル>]  — 結果の行を出し、集計に足す
   local name="$1" cmd="$2" rc="$3" sec="$4" base="${5:-$1}" rerun="${6:-}" out="${7:-}" keep=""
   if [ "$rc" -eq 0 ]; then
     printf '   PASS (%ss)\n' "$sec"; pass=$((pass + 1))
   else
     printf '   FAIL (%ss) (%s)\n' "$sec" "$cmd"; fail=$((fail + 1)); failed_names+=("$name")
+    if [ -n "$out" ] && [ -f "$out" ]; then
+      local nl; nl="$(wc -l <"$out" | tr -d ' ')"
+      [ "${nl:-0}" -gt "$FAIL_OUT_MAX" ] && big_fail="$(join_cl "$big_fail" "${base} ${nl} 行")"
+    fi
     if [ "$RETRY" = 1 ]; then
       [ -n "$RETRY_DIR" ] || RETRY_DIR="$(mktemp -d)" || { echo "harness check: mktemp -d に失敗した（回し直しの置き場）" >&2; exit 2; }
       keep="$RETRY_DIR/f${#F_NAME[@]}.log"
@@ -563,7 +573,6 @@ known_failure() { # <表示名>  docs/tech-debt.md の「既知の失敗」を�
   [ -f "$TECH_DEBT" ] || return 1
   grep -F '既知の失敗' "$TECH_DEBT" 2>/dev/null | grep -vF '返済済' | grep -qF "\`$1\`"
 }
-join_cl() { if [ -n "$1" ]; then printf '%s, %s' "$1" "$2"; else printf '%s' "$2"; fi; }
 if [ "$RETRY" = 1 ] && [ "${#F_NAME[@]}" -gt 0 ]; then
   echo
   echo "── 落ちた検査の回し直し（--retry。1 回だけ単独で）"
@@ -651,6 +660,10 @@ if [ "$FAST" = 0 ] && [ "$product" -eq 0 ] && [ "$unaffected" -eq 0 ]; then
   echo "    登録し、harness check でこの NOTE が消えたことを確かめる（例は同ファイル冒頭のコメントと .agents/skills/harness/SKILL.md の「別のプロジェクトへ入れる」の 1）。確認は求めない。"
   echo "    テスト基盤が無ければ登録も導入もせず、完了報告に 1 行書く。"
 fi
+if [ -n "$big_fail" ]; then
+  echo "  NOTE: 落ちた検査の出力が ${FAIL_OUT_MAX} 行を超えた（${big_fail}）。落ちた出力はエージェントの context に載り続ける。"
+  echo "    失敗したテスト名と先頭のエラーだけを出す reporter にする（.agents/skills/check-tuning/SKILL.md の手順 2）。"
+fi
 [ -n "$STALE_MSG" ] && echo "  $STALE_MSG"
 final=0
 if [ "$fail" -gt 0 ]; then
@@ -685,6 +698,7 @@ if [ -n "$LOG_FILE" ]; then
     [ "$SCOPE_OUT_N" -gt 0 ] && note="${note} 範囲の外の変更 ${SCOPE_OUT_N} 件（WARN out of scope）。"
     [ "$FAST" = 0 ] && [ "$product" -eq 0 ] && [ "$unaffected" -eq 0 ] && note="${note} プロダクトの検査が 0 件（NOTE）。"
     [ -n "$STALE_MSG" ] && note="${note} 入っている版が manifest の固定と違う（harness install）。"
+    [ -n "$big_fail" ] && note="${note} 落ちた出力が ${FAIL_OUT_MAX} 行超（${big_fail}。check-tuning スキルで reporter を短く）。"
     warn_n="$(grep -cE "$WARN_RE" "$LOG_FILE" 2>/dev/null || true)"
     [ "${warn_n:-0}" -gt "$SCOPE_OUT_N" ] && note="${note} WARN $((warn_n - SCOPE_OUT_N)) 行。"
     [ -n "$note" ] && echo "注意:${note}"

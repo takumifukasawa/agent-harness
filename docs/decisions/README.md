@@ -28,6 +28,7 @@
 | [0022](0022-bootstrap-installs-pinned-version.md) | bootstrap は、main worktree から写せなければ worktree の固定バージョン（分岐元のもの）を install する（source のキャッシュに固定 commit があれば fetch しない） | 採用 | 2026-12-18 |
 | [0023](0023-codex-entry-in-user-hooks.md) | Codex の入口は個人の hook（`~/.codex/hooks.json`）に置く。`self-install` が `harness user-hook` を呼ぶ hook を置き、利用者が `/hooks` で一度信頼する（worktree・clone でも install と deny が効く） | 採用 | 2026-12-18 |
 | [0024](0024-implementer-check-summary.md) | 実装役の検査は `harness check --task <ID>` 1 つにする。出力はログのファイルに書き、標準出力は 5 行以内の要約だけ。落ちた検査は 1 回だけ単独で回し直し、既知の失敗 / 単独で通った / このタスクのせい に機械で分類する | 採用 | 2026-12-19 |
+| [0025](0025-check-tuning-skill.md) | 検査を最速・token 最安にする見直しは managed のスキル `check-tuning` で配り、プロジェクトが `checks.sh` と `AGENTS.md` に補強を書く。品質の下限（減らさず移す・`--full` の経路）を手順に入れる。落ちた検査の出力が 200 行を超えたら reporter の案内を出す | 採用 | 2026-12-19 |
 
 配管・ワークフローの個別の決定（配布方式、Windows 対応、再試行の方式 など 11 件）は `../../DESIGN.md` §10 の決定ログにある。新しい決定はここに 1 ファイルずつ足す。
 
