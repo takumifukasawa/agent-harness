@@ -25,6 +25,8 @@
 | [0019](0019-bootstrap-worktree-from-main.md) | 配布物の無い linked worktree は、SessionStart hook が main worktree の CLI（`harness bootstrap`）で、同じ版の配布物を写す（ネットワークに出ない。写せなければ利用者に見える案内） | 採用 | 2026-12-07 |
 | [0020](0020-task-scope-file-in-worktree.md) | タスクの範囲（`test_scope`）は、`harness task start` が作業ツリーに書く gitignore の `.harness/state/task-scope.json` で渡す（コミットの trailer は 4 つの穴で落選） | 採用 | 2026-12-10 |
 | [0021](0021-auto-update-at-session-start.md) | 導入先のハーネスは、session の開始時に push 済みの新版へ自動で上げる（途中は知らせるだけ。source の作業ツリーは読まない） | 採用 | 2026-12-10 |
+| [0022](0022-bootstrap-installs-pinned-version.md) | bootstrap は、main worktree から写せなければ worktree の固定バージョン（分岐元のもの）を install する（source のキャッシュに固定 commit があれば fetch しない） | 採用 | 2026-12-18 |
+| [0023](0023-codex-entry-in-user-hooks.md) | Codex の入口は個人の hook（`~/.codex/hooks.json`）に置く。`self-install` が `harness user-hook` を呼ぶ hook を置き、利用者が `/hooks` で一度信頼する（worktree・clone でも install と deny が効く） | 採用 | 2026-12-18 |
 
 配管・ワークフローの個別の決定（配布方式、Windows 対応、再試行の方式 など 11 件）は `../../DESIGN.md` §10 の決定ログにある。新しい決定はここに 1 ファイルずつ足す。
 

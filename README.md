@@ -76,7 +76,7 @@ install した後は CLI がプロジェクトに入っているので、呼び�
 **PATH に置いて短く** — 一度だけ `self-install` する。Windows では `harness.cmd` も置かれ、PowerShell / cmd から `harness status` と打てる（中身は Git Bash に委譲）。プロジェクト内では同梱コピーへ委譲するので、版はプロジェクトに固定される。
 
 ```bash
-bash .harness/bin/harness self-install      # ~/.local/bin（Windows は ~/bin）へ。PATH の案内が出る
+bash .harness/bin/harness self-install      # ~/.local/bin（Windows は ~/bin）へ。PATH の案内が出る。~/.codex があれば Codex の個人の hook も置く（決定 0023）
 harness status
 ```
 
@@ -87,7 +87,8 @@ harness status
 | `status` | 導入版、手で直したファイル（MODIFIED）の一覧 |
 | `update [--ref <tag>]` | 新版を取り込み、manifest の `source_commit` を書き換える（版を上げる）。CHANGELOG を表示し、手変更は保持して `.harness/conflicts/` に新版を置く |
 | `install` | manifest に固定された版をそのまま入れる。manifest は変えない（clone 直後、他の人が上げた版を pull した後） |
-| `bootstrap` | 配布物の無い linked worktree に、同じ版が入った main worktree から配布物を写す（ネットワークに出ない）。SessionStart hook が main worktree の CLI で呼ぶので、手で回すことはふつう無い（[決定 0019](docs/decisions/0019-bootstrap-worktree-from-main.md)） |
+| `bootstrap` | 配布物の無い linked worktree に、同じバージョンが入った main worktree から配布物を写す（ネットワークに出ない）。写せなければ worktree の固定バージョンを install する（[決定 0022](docs/decisions/0022-bootstrap-installs-pinned-version.md)）。SessionStart hook が main worktree の CLI で呼ぶので、手で回すことはふつう無い（[決定 0019](docs/decisions/0019-bootstrap-worktree-from-main.md)） |
+| `user-hook session-start` / `user-hook pre-tool-use` | 個人の hook（Codex の `~/.codex/hooks.json`。`self-install` が置く）から呼ばれる。配布物が無ければ固定バージョンを install し、deny はプロジェクトの `codex-deny.sh` に任せる。手で回すことはふつう無い（[決定 0023](docs/decisions/0023-codex-entry-in-user-hooks.md)） |
 | `diff` | 手で直した管理ファイルの差分（上流に戻す候補） |
 | `upstream <path>...` | このリポジトリへ書き戻す（source がローカル clone のとき） |
 | `check [--fast]` | `.harness/checks.sh` に登録した検査を回す（`--fast` は pre-commit 用） |
@@ -113,7 +114,7 @@ harness status
 ## 構成
 
 ```
-bin/harness              # CLI（bash）。init | update | status | diff | upstream | check | self-install | version
+bin/harness              # CLI（bash）。init | update | status | diff | upstream | check | self-install | user-hook | version
 bin/harness.cmd          # Windows 用シム（PowerShell / cmd → Git Bash）
 harness/                 # プロジェクトに入るペイロード
 ├── AGENTS.core.md       # AGENTS.md の managed ブロック（共通ルール。目次であって百科事典ではない）

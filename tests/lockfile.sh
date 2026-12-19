@@ -493,22 +493,39 @@ L19() {
   if command -v node >/dev/null 2>&1; then
     printf '%s' "$OUT" | node -e 'JSON.parse(require("fs").readFileSync(0,"utf8"))' 2>/dev/null || errors+=("出力が JSON として読めない: $OUT")
   fi
-  # main 側で手直しされた（drift）ファイルがあれば何も写さず、install を案内する
   keep="$(cat "$C/.harness/scripts/gc.sh")"
   printf '# local edit\n' >>"$C/.harness/scripts/gc.sh"
+  # main 側で手直しされた（drift）ファイルがあれば写さず、固定したバージョンを source から install する（決定 0022）
   g -C "$C" worktree add -q "$W2" -b l19-2 >/dev/null 2>&1
-  OUT="$(cd "$W2" && bash "$C/.harness/bin/harness" bootstrap 2>&1)"; CODE=$?
+  OUT="$(cd "$W2" && HARNESS_SOURCE="$SRC" bash "$C/.harness/bin/harness" bootstrap 2>"$WORK/l19.err")"; CODE=$?
   [ "$CODE" = 0 ] || errors+=("drift のとき bootstrap が非 0（${CODE}）")
-  [ ! -f "$W2/.harness/bin/harness" ] || errors+=("drift があるのに写した")
+  [ -f "$W2/.harness/bin/harness" ] || errors+=("drift のとき固定バージョンを install しなかった: $OUT")
+  grep -q '# local edit' "$W2/.harness/scripts/gc.sh" 2>/dev/null && errors+=("main で手直ししたファイルを写した")
   printf '%s\n' "$OUT" | grep -q 'gc.sh' || errors+=("drift したファイルの名前を言わない")
-  printf '%s\n' "$OUT" | norm_paths | grep -qF "$C/.harness/bin/harness\\\" install" || errors+=("main の CLI での install を案内しない: $OUT")
+  printf '%s\n' "$OUT" | grep -q '"reloadSkills": *true' || errors+=("install したのに reloadSkills を出さない")
   printf '%s\n' "$keep" >"$C/.harness/scripts/gc.sh"
-  # main に入っている版が違えば写さない
+  # main に入っているバージョンが違えば、この worktree の固定バージョン（分岐元の commit のもの）を install する。
+  # worktree 管理ツールは main worktree のブランチではなく origin/main などから切る（決定 0022）
   cp "$C/.harness/installed" "$WORK/l19.installed"; printf 'deadbeef\n' >"$C/.harness/installed"
   g -C "$C" worktree add -q "$W3" -b l19-3 >/dev/null 2>&1
-  OUT="$(cd "$W3" && bash "$C/.harness/bin/harness" bootstrap 2>&1)"
-  [ ! -f "$W3/.harness/bin/harness" ] || errors+=("版が違うのに写した")
-  printf '%s\n' "$OUT" | grep -q 'deadbeef' || errors+=("main に入っている版を言わない")
+  OUT="$(cd "$W3" && HARNESS_SOURCE="$SRC" bash "$C/.harness/bin/harness" bootstrap 2>"$WORK/l19.err")"; CODE=$?
+  [ "$CODE" = 0 ] || errors+=("バージョン違いのとき bootstrap が非 0（${CODE}）")
+  [ -f "$W3/.harness/bin/harness" ] || errors+=("バージョン違いのとき固定バージョンを install しなかった: $OUT / $(cat "$WORK/l19.err")")
+  [ "$(tr -d '\r\n' <"$W3/.harness/installed" 2>/dev/null)" = "$pin" ] || errors+=("worktree に入ったのが固定バージョンでない")
+  [ -z "$(git -C "$W3" status --porcelain)" ] || errors+=("install した後に差分がある: $(git -C "$W3" status --porcelain | tr '\n' ' ')")
+  printf '%s\n' "$OUT" | grep -q 'deadbeef' || errors+=("main に入っているバージョンを言わない")
+  if command -v node >/dev/null 2>&1; then
+    printf '%s' "$OUT" | node -e 'JSON.parse(require("fs").readFileSync(0,"utf8"))' 2>/dev/null || errors+=("install したときの出力が JSON として読めない: $OUT")
+  fi
+  # install もできなければ（source に届かない）、main の CLI での install を案内する。curl は勧めない
+  local W8="$WORK/l19-wt8"
+  g -C "$C" worktree add -q "$W8" -b l19-8 >/dev/null 2>&1
+  OUT="$(cd "$W8" && HARNESS_SOURCE="$WORK/nowhere" bash "$C/.harness/bin/harness" bootstrap 2>/dev/null)"; CODE=$?
+  [ "$CODE" = 0 ] || errors+=("install に失敗したとき bootstrap が非 0（${CODE}）")
+  [ ! -f "$W8/.harness/bin/harness" ] || errors+=("source に届かないのに CLI がある")
+  printf '%s\n' "$OUT" | grep -q 'install にも失敗' || errors+=("install に失敗したことを言わない: $OUT")
+  printf '%s\n' "$OUT" | norm_paths | grep -qF "$C/.harness/bin/harness\\\" install" || errors+=("main の CLI での install を案内しない: $OUT")
+  printf '%s\n' "$OUT" | grep -q 'curl' && errors+=("curl を勧めた: $OUT")
   cp "$WORK/l19.installed" "$C/.harness/installed"
   # main で CLAUDE.md を直してあっても（コミットされるファイル。update が雛形に入れ替えることもある）写す。
   # worktree の CLAUDE.md は checkout したものを残す（2.5.0 まで、main との食い違いで全部止まっていた）
@@ -548,7 +565,28 @@ L19() {
   fi
   return 0
 }
-L19; ok_or_fail "L19: 配布物の無い linked worktree は、同じ版が入った main worktree から写す（drift・版違い・CLI 無しは案内）"
+L19; ok_or_fail "L19: 配布物の無い linked worktree は、同じバージョンが入った main worktree から写し、写せなければ固定バージョンを install する"
+
+# ---------------------------------------------------------------- L20: キャッシュに固定 commit があれば fetch しない
+# bootstrap が SessionStart hook から install を呼ぶので、ネットワークに出ずに終わらせたい（決定 0022）。
+# 固定 commit は動かないので、キャッシュにあれば取り直す意味が無い。
+L20() {
+  local R="$WORK/l20.git" C="$WORK/l20" C2="$WORK/l20-2" url
+  git clone -q --bare "$SRC" "$R" || { errors+=("bare を作れない"); return; }
+  url="file://$R"
+  clone_base "$C"
+  (cd "$C" && HARNESS_SOURCE="$url" bash "$SRC/bin/harness" install) >/dev/null 2>"$WORK/l20.err" ||
+    { errors+=("1 回目の install に失敗した: $(cat "$WORK/l20.err")"); return; }
+  # source に届かなくしても、キャッシュにある固定 commit で入る
+  mv "$R" "$R.gone"
+  clone_base "$C2"
+  OUT="$(cd "$C2" && HARNESS_SOURCE="$url" bash "$SRC/bin/harness" install 2>&1)"; CODE=$?
+  [ "$CODE" = 0 ] || errors+=("キャッシュに固定 commit があるのに fetch しようとして失敗した: $OUT")
+  [ -f "$C2/.harness/bin/harness" ] || errors+=("キャッシュから入らなかった")
+  mv "$R.gone" "$R"
+  return 0
+}
+L20; ok_or_fail "L20: source のキャッシュに固定 commit があれば、install は fetch しない"
 
 echo
 echo "tests/lockfile.sh: pass=$passed fail=$failed"

@@ -64,6 +64,7 @@ check on "harness/adapters/claude/push-gate.sh tests/push-gate.sh" "push gate sc
 check fast "leak-audit (staged)"         "sh .githooks/leak-audit.sh pre-commit"
 # curl <公開 URL>/bin/harness | bash -s -- init の経路（標準入力から実行すると BASH_SOURCE が無い）
 check on "bin/ harness/ VERSION CHANGELOG.md .gitattributes tests/stdin.sh" "stdin (curl | bash) install"  "bash tests/stdin.sh"
+check on "bin/ harness/ VERSION CHANGELOG.md .gitattributes tests/user-hook.sh" "user-hook (Codex personal hooks)" "bash tests/user-hook.sh"
 check on "bin/ harness/ VERSION CHANGELOG.md .gitattributes tests/codex.sh" "codex adapter (deny hook)"    "bash tests/codex.sh"
 
 # bash 3.2 互換（決定 0006）。macOS 既定の bash はアップデートされない前提で、この 2 つを機械的に締め出す。

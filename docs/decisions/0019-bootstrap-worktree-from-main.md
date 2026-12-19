@@ -1,7 +1,7 @@
 # 0019: 配布物の無い linked worktree は、SessionStart hook が main worktree から写す
 
 - 日付: 2026-12-07
-- 状態: 採用（2.5.0）
+- 状態: 採用（2.5.0）。写せないときの扱いは [0022](0022-bootstrap-installs-pinned-version.md) で改訂（2.9.0。固定バージョンを install する）
 - 関係: 決定 0013（lockfile 方式）の「やり直す条件」、0016（pre-commit の入口）、0017（worktree の install の注意）
 
 ## 背景
@@ -41,5 +41,5 @@
 
 - 効くのは、main worktree に同じ版が入っている linked worktree だけ。clone 直後の main worktree・古い分岐点の worktree・bare リポジトリの構成では、利用者に見える案内に留まる。
 - `.claude/settings.json` は merge 方式なので、新しい hook は node のある導入先にしか自動で届かない。node が無ければ、断片（`.harness/adapters/claude.settings.fragment.json`）を手で反映する。
-- **Codex は範囲外**。`.codex/hooks.json` 自体が gitignore されていて、配布物の無い worktree には hook が 1 つも無い。直すには `.codex/hooks.json` をコミットする側へ移す必要があり、0013 の一部改訂になる（0016 と同じ形）。今回は決めていない。
+- **Codex は範囲外**（2.10.0 で [0023](0023-codex-entry-in-user-hooks.md) が個人の hook で対応した）。`.codex/hooks.json` 自体が gitignore されていて、配布物の無い worktree には hook が 1 つも無い。直すには `.codex/hooks.json` をコミットする側へ移す必要があり、0013 の一部改訂になる（0016 と同じ形）。今回は決めていない。
 - **やり直す条件**: (a) 同じ事故が、ここで直らない経路（clone 直後・古い分岐点・bare）で繰り返されたら、0013 の「コミットする範囲」を見直す（候補: 0016 と同じ数行の入口をコミットする）。(b) Codex で同じ事故が起きたら、`.codex/hooks.json` のコミットを決める。
