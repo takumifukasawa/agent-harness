@@ -36,10 +36,10 @@ CLI は `bash .harness/bin/harness <cmd>`（以下 `harness`）。
 | 層 | 1 つの振る舞いは、確かめられる一番安い層で確かめる。純粋なロジックは unit、境界（API・DB・ファイル）は integration、e2e は画面をまたぐ流れと配線だけ | 層の分け方を該当パスの `AGENTS.md` に書く（実装役が受け入れ条件のテストを書く層を決められるように） |
 | 速さ | 数秒で終わるものは `fast`（コミットのたび）。数十秒以上は `on "<関係するパス>"`。関係するテストだけを選べるランナーは `related` | `check fast "lint" "…"`、`check on "src/ test/" related "npx vitest related --run --passWithNoTests" "unit" "npx vitest run"` |
 | 並列 | 互いに独立なら `CHECK_JOBS=auto`。同じポート・DB を使うものは `serial` | `checks.sh` の先頭に `CHECK_JOBS=auto` |
-| 落ちたときの出力 | 失敗したテスト名と先頭のエラーだけを出す reporter にする。通ったテストを 1 行ずつ出す reporter は使わない | 例: vitest `--reporter=dot`、jest `--silent`、pytest `-q --tb=short`、playwright `--reporter=line`（ランナーの版で名前を確かめる） |
+| 落ちたときの出力 | 失敗したテスト名と先頭のエラーだけを出す reporter にする。通ったテストを 1 行ずつ出す reporter は使わない。**手順 1 で、わざと落としたときの行数を reporter ごとに比べてから変える。** 失敗の詳細（diff・スタック）が大半を占めるランナーでは、reporter を変えても行数はほとんど変わらない（導入先の実測: vitest で失敗 3 件、default 73 行・dot 69 行）。そのときは失敗の詳細を絞る設定（スタックの深さ、最初の失敗で止める）を見るか、`--task` のログと grep に任せて reporter は変えない | 例: vitest `--reporter=dot`、jest `--silent`、pytest `-q --tb=short`、playwright `--reporter=line`（ランナーの版で名前を確かめる） |
 | 直し方 | 検査の失敗出力に「どう直すか・どの doc を読むか」を書く（エージェントが最も安く読む指示経路） | 自作の検査は `|| { echo '…直し方…'; exit 1; }` |
-| 回し直し | 揺れる重い検査は、落ちた spec だけを回し直す | `check rerun "<HARNESS_CHECK_FAILED_LOG から落ちた spec を拾うコマンド>" "e2e" "…"` |
-| 既知の失敗 | 直せない既存の失敗は負債として記録し、毎回の切り分けをさせない | `docs/tech-debt.md` に「既知の失敗: `<表示名>`」 |
+| 回し直し | 揺れる重い検査は、落ちた spec だけを回し直す。出力から spec を拾えないとき（ビルドの失敗など）は、`related` で渡したファイル（`HARNESS_CHECK_RELATED_FILES`）で同じ範囲を回し直す | `check rerun "<HARNESS_CHECK_FAILED_LOG から落ちた spec を拾うコマンド>" "e2e" "…"` |
+| 既知の失敗 | 直せない既存の失敗は負債として記録し、毎回の切り分けをさせない。1 つの検査に spec が多いなら、検査全体ではなく spec 単位で書く（検査全体にすると、他の spec の失敗まで隠れる） | `docs/tech-debt.md` に「既知の失敗: `<表示名>`」。spec 単位なら「既知の失敗: `<表示名>` `<spec>`」と書き、rerun が `HARNESS_CHECK_KNOWN_UNITS` の対象だけが落ちたと判断したら `exit "$HARNESS_CHECK_KNOWN_EXIT"`（3） |
 | 実装役のテスト | 実装役が自分で回す短いコマンドを決める（1 ファイルだけ・短い reporter） | ルートの `AGENTS.md` のプロジェクト領域に「テストを 1 ファイルだけ回すときは `<コマンド> <ファイル>`。出力はファイルに書き grep する」 |
 
 ### 3. 下限を確かめる

@@ -3,6 +3,17 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.13.0] - 2026-12-19
+
+- 追加: **既知の失敗を spec 単位で書ける**（[決定 0026](docs/decisions/0026-known-failure-units.md)）。`docs/tech-debt.md` に「既知の失敗: `<表示名>` `<spec>` `<spec>`」と、表示名の後ろに対象を挙げる。この形の行だけなら検査全体は既知の失敗にせず、対象を `HARNESS_CHECK_KNOWN_UNITS`（1 行 1 つ）で rerun に渡す。rerun が「落ちたのは対象だけ」と判断して `exit "$HARNESS_CHECK_KNOWN_EXIT"`（3）で終われば「既知の失敗」、3 以外で落ちれば「このタスクのせい」に分類する。e2e のように 1 つの検査に spec が多いと、検査全体を既知の失敗にすれば他の spec の失敗まで隠れていたため。rerun の無い検査では 3 を既知の失敗と読まない。対象の無い行（検査全体）は今までどおり。
+- 追加: **rerun に、`related` で渡したファイルを `HARNESS_CHECK_RELATED_FILES`（1 行 1 つ）で渡す。** 1 回目の出力から落ちた spec を拾えないとき（ビルドの失敗など）に、同じ範囲を回し直せる。
+- 文言（check-tuning）: reporter を変える前に、わざと落としたときの行数を reporter ごとに比べる。失敗の詳細が大半を占めるランナーでは効かない（vitest で失敗 3 件、default 73 行・dot 69 行）。
+- 回帰: `tests/check-runner.sh` C74〜C78。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。コミットに出るのは `.harness/manifest.json` と `AGENTS.md`。
+  2. spec の多い検査で一部だけを既知の失敗にしたいなら、`docs/tech-debt.md` に「既知の失敗: `<表示名>` `<spec>`」と書き、その検査の rerun で `HARNESS_CHECK_KNOWN_UNITS` の対象だけが落ちたときに `exit "$HARNESS_CHECK_KNOWN_EXIT"` で終える。表示名の後ろに、対象でない語を `…` で書かない。
+  3. rerun が 1 回目の出力から spec を拾えないとき全体を回し直すか諦めていたなら、`HARNESS_CHECK_RELATED_FILES` で同じ範囲を回し直す形にできる。
+
 ## [2.12.0] - 2026-12-19
 
 - 追加: **スキル `check-tuning`**（[決定 0025](docs/decisions/0025-check-tuning-skill.md)）。品質の下限は保ったまま、検査とテストを最速・エージェントの token 最安に見直す手順。測る → 指針に照らす（テストの層、`fast` / `on` / `related`、並列、落ちたときの出力を短くする reporter、失敗出力の直し方、`rerun`、既知の失敗、実装役が自分で回すテストのコマンド）→ 下限を確かめる → `.harness/checks.sh` と `AGENTS.md` に書く → 前後を比べる。検査は減らさず回す場所を移すだけにし、重い検査を移したら `--full` が必ず回る経路（task-orchestrate、リリース手順、CI、`PUSH_FULL_CHECK=always`）を確かめる。
