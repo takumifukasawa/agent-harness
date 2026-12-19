@@ -27,6 +27,16 @@
 #            既定ブランチの外で既定ブランチが分からなければ止める。起点を記録していないセッションの「実装後の検査」に使う。
 #   --only <表示名の一部>: 表示名がこの拡張正規表現に合う検査だけ実行する（作業の途中で、変更に関係する
 #            検査だけを回すため。完了の判定はフルの check で行う。決定 0015）。--fast と併用すると両方に合うものだけ。
+#   --log <file>: 検査の出力を全部 <file> に書き、標準出力には 5 行以内の要約だけを出す（2.11.0。決定 0024）。
+#            エージェントが出力を読むたびに context が膨らみ、以降の turn すべてで送り直されるため。
+#   --retry: 落ちた検査を 1 回だけ単独で回し直し、分類する（2.11.0。決定 0024）。
+#            既知の失敗 = docs/tech-debt.md の「既知の失敗」を含む行に `<表示名>` があり、返済済でない（回し直さない）
+#            単独で通った = 回し直しで通った / このタスクのせい = 回し直しても落ちた。
+#            終了コードは「このタスクのせい」が 1 つでもあれば 1、無ければ 0。checks.sh で `rerun "<コマンド>"` を
+#            書いた検査は、回し直しにそのコマンドを使う（HARNESS_CHECK_FAILED_LOG=<1 回目の出力のファイル>を渡す。
+#            落ちた spec だけを回し直すため）。
+#   --task <ID>: 実装役のタスクごとの検査（2.11.0。決定 0024）。--since（無ければ auto）に --retry を足し、
+#            ログを .harness/state/reports/<ID>-check.log に書く（--log で変えられる）。
 #
 # 各検査の所要時間（秒）と、遅い順の要約を最後に出す。どこが遅いかを推定でなく実測で掴むため
 # （`docs/spec/check-speed.md` の A）。粒度は秒。macOS 既定の bash 3.2 と BSD date には
@@ -41,7 +51,7 @@
 # エージェントはエラー出力をそのまま文脈に取り込むので、そこが最も安い指示経路になる。
 set -u
 
-FAST=0; ONLY=""; CLI_JOBS=""; FULL=0; SINCE=""
+FAST=0; ONLY=""; CLI_JOBS=""; FULL=0; SINCE=""; LOG_FILE=""; RETRY=0; TASK_ID=""
 # 通った検査の出力は出さない（2.8.0。読むのは失敗した検査の出力だけで、通った分はトークンを食うだけ）。
 # --verbose か HARNESS_CHECK_VERBOSE=1 で、今までどおり全部を流す（長い検査の途中経過を見たいとき）。
 VERBOSE="${HARNESS_CHECK_VERBOSE:-0}"
@@ -61,15 +71,42 @@ while [ $# -gt 0 ]; do
     -j|--jobs) [ $# -ge 2 ] || { echo "harness check: $1 の後ろに並列数（数字か auto）を書く" >&2; exit 2; }
             CLI_JOBS="$2"; shift 2 ;;
     --jobs=*) CLI_JOBS="${1#--jobs=}"; shift ;;
-    *) echo "harness check: 知らない引数（$1）。使い方: harness check [--full] [--fast] [--since <ref>|auto] [--only '<表示名の一部>'] [--jobs N|auto] [--verbose]" >&2; exit 2 ;;
+    --log) [ $# -ge 2 ] && [ -n "$2" ] || { echo "harness check: --log の後ろに出力を書くファイルを書く。例: --log .harness/state/reports/T03-check.log" >&2; exit 2; }
+            LOG_FILE="$2"; shift 2 ;;
+    --log=*) LOG_FILE="${1#--log=}"; shift ;;
+    --retry) RETRY=1; shift ;;
+    --task) [ $# -ge 2 ] && [ -n "$2" ] || { echo "harness check: --task の後ろにタスク id を書く。例: --task T03 --since <start_commit>" >&2; exit 2; }
+            TASK_ID="$2"; shift 2 ;;
+    --task=*) TASK_ID="${1#--task=}"; shift ;;
+    *) echo "harness check: 知らない引数（$1）。使い方: harness check [--full] [--fast] [--since <ref>|auto] [--only '<表示名の一部>'] [--jobs N|auto] [--verbose] [--log <file>] [--retry] [--task <ID>]" >&2; exit 2 ;;
   esac
 done
+if [ -n "$TASK_ID" ]; then
+  case "$TASK_ID" in *[!A-Za-z0-9._-]*|.*) echo "harness check: --task の id（${TASK_ID}）は英数字と . _ - だけで書く（ログのファイル名に使う）" >&2; exit 2 ;; esac
+  if [ "$FULL" = 1 ] || [ "$FAST" = 1 ]; then
+    echo "harness check: --task は --full / --fast と一緒に使えない（--task はタスク単位の軽い検査。--since で差分を絞る）" >&2; exit 2
+  fi
+  [ -n "$SINCE" ] || SINCE=auto
+  RETRY=1
+fi
 if [ -n "$SINCE" ] && { [ "$FULL" = 1 ] || [ "$FAST" = 1 ]; }; then
   echo "harness check: --since は --full / --fast と一緒に使えない（--since はタスク単位の軽い検査、--full は全部、--fast は pre-commit 用）" >&2; exit 2
 fi
 
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 CHECKS="$ROOT/.harness/checks.sh"
+
+# ---- 出力をファイルへ（--log / --task。決定 0024）----
+# 以降の出力はすべてログに書き、標準出力（fd 3）には最後に 5 行以内の要約だけを出す。途中で止まったら
+# （exit 2 など）、cleanup がログの末尾を添えて言う（黙って何も出さずに終わらない）。
+[ -n "$TASK_ID" ] && [ -z "$LOG_FILE" ] && LOG_FILE="$ROOT/.harness/state/reports/${TASK_ID}-check.log"
+SUMMARY_DONE=0; LOG_SHOW=""
+if [ -n "$LOG_FILE" ]; then
+  mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null && : >"$LOG_FILE" 2>/dev/null ||
+    { echo "harness check: ログのファイル（${LOG_FILE}）に書けない。書ける場所を --log で渡す" >&2; exit 2; }
+  case "$LOG_FILE" in "$ROOT"/*) LOG_SHOW="${LOG_FILE#"$ROOT"/}" ;; *) LOG_SHOW="$LOG_FILE" ;; esac
+  exec 3>&1 >"$LOG_FILE" 2>&1
+fi
 
 # この作業ツリーに入っている版（.harness/installed）が manifest の固定（source_commit）と違うと、AGENTS.md の
 # ルールと検査ランナーの版が食い違う（長く使う worktree のブランチが新しい版へ進んだ後など。issue #8）。
@@ -93,15 +130,20 @@ fi
 # 同じ作業ツリーでフルの check が 2 つ同時に走ると、取り合って両方遅くなる（2026-11-24 に実際に起きた）。
 # 後から来た方は、先の check が終わるまで待つ。--fast（pre-commit）は軽いので取らない（重い check の後ろで
 # コミットを待たせない）。持ち主のプロセスがもう無いロックは引き継ぐ。HARNESS_CHECK_NO_LOCK=1 で取らない。
-LOCKDIR=""; QUEUE_PIDS=""; QUEUE_TMPD=""; SERIAL_LOG=""
+LOCKDIR=""; QUEUE_PIDS=""; QUEUE_TMPD=""; SERIAL_LOG=""; RETRY_DIR=""
 cleanup() {
-  local p
+  local rc="${1:-0}" p
   for p in $QUEUE_PIDS; do kill "$p" 2>/dev/null; done
   [ -n "$QUEUE_TMPD" ] && rm -rf "$QUEUE_TMPD"
   [ -n "$SERIAL_LOG" ] && rm -f "$SERIAL_LOG"
+  [ -n "$RETRY_DIR" ] && rm -rf "$RETRY_DIR"
   if [ -n "$LOCKDIR" ] && [ "$(cat "$LOCKDIR/pid" 2>/dev/null)" = "$$" ]; then rm -rf "$LOCKDIR"; fi
+  if [ -n "$LOG_FILE" ] && [ "$SUMMARY_DONE" = 0 ]; then
+    { echo "harness check: 要約を出す前に止まった（終了コード ${rc}）。ログ ${LOG_SHOW} の末尾:"
+      tail -n 3 "$LOG_FILE" 2>/dev/null | sed 's/^/  /'; } >&3
+  fi
 }
-trap cleanup EXIT
+trap 'cleanup $?' EXIT
 trap 'exit 130' INT TERM
 if [ "$FAST" = 0 ] && [ "${HARNESS_CHECK_NO_LOCK:-0}" != 1 ]; then
   LOCKDIR="$(cd "$ROOT" && git rev-parse --git-path harness-check.lock 2>/dev/null)" || LOCKDIR=""
@@ -127,6 +169,8 @@ fi
 pass=0; fail=0; skipped=0
 product=0    # seed 以外の検査（プロダクトの検査）の実行件数。0 なら pass は何も保証しない（決定 0012）
 failed_names=()
+# --retry のための、落ちた検査の記録（表示名の元の名前・コマンド・rerun のコマンド・1 回目の出力）
+F_BASE=(); F_NAME=(); F_CMD=(); F_RERUN=(); F_LOG=()
 timings=""   # "<秒>\t<表示名>" の行を貯める。遅い順の要約に使う（配列だと空のとき set -u で落ちる）
 # --fast で、これより長くかかった fast の検査を最後に言う（pre-commit のたびに走るので、重い検査に fast を
 # 付けるとコミットが遅くなる。2026-11-25 に 1 秒 → 約 4.6 分になっていた。決定 0015）。判定はしない（落とさない）
@@ -146,7 +190,7 @@ resolve_jobs() {
   case "$j" in ''|*[!0-9]*|0) echo "harness check: 並列数（${j}）は 1 以上の数字か auto。1（直列）で回す" >&2; j=1 ;; esac
   JOBS="$j"
 }
-Q_NAME=(); Q_CMD=(); Q_SERIAL=()
+Q_NAME=(); Q_CMD=(); Q_SERIAL=(); Q_BASE=(); Q_RERUN=()
 
 # ---- 差分（既定。--full / --fast / --only のときは使わない）----
 # 変わったファイル = push していないコミット（HEAD から上流に無い分）+ コミットしていない変更 + 追跡していない新しいファイル。
@@ -374,19 +418,20 @@ EOF_CHANGED
 }
 
 check() {
-  local speed="" serial=0 on="" has_on=0 name cmd related=""
+  local speed="" serial=0 on="" has_on=0 name cmd related="" rerun="" base
   while :; do
     case "${1:-}" in
       fast) speed="fast"; shift ;;
       serial) serial=1; shift ;;
       on) on="${2:-}"; has_on=1; shift 2 2>/dev/null || shift ;;
       related) related="${2:-}"; shift 2 2>/dev/null || shift ;;
+      rerun) rerun="${2:-}"; shift 2 2>/dev/null || shift ;;
       *) break ;;
     esac
   done
-  name="${1:-}"; cmd="${2:-}"
+  name="${1:-}"; cmd="${2:-}"; base="$name"
   if [ -z "$name" ] || [ -z "$cmd" ]; then
-    echo "harness check: checks.sh の書式エラー。check [fast] [serial] [on \"<パス…>\"] [related \"<コマンド>\"] \"<表示名>\" \"<コマンド>\" の形で書く（name='$name')" >&2
+    echo "harness check: checks.sh の書式エラー。check [fast] [serial] [on \"<パス…>\"] [related \"<コマンド>\"] [rerun \"<コマンド>\"] \"<表示名>\" \"<コマンド>\" の形で書く（name='$name')" >&2
     fail=$((fail + 1)); failed_names+=("(malformed check)"); return
   fi
   if [ "$FAST" = 1 ] && [ "$speed" != "fast" ]; then
@@ -428,28 +473,36 @@ EOF_REL
   esac
   resolve_jobs
   if [ "$JOBS" -gt 1 ]; then
-    Q_NAME+=("$name"); Q_CMD+=("$cmd"); Q_SERIAL+=("$serial"); return
+    Q_NAME+=("$name"); Q_CMD+=("$cmd"); Q_SERIAL+=("$serial"); Q_BASE+=("$base"); Q_RERUN+=("$rerun"); return
   fi
   printf '── %s\n' "$name"
   local start=$SECONDS rc=0 log
+  log="$(mktemp)" || { echo "harness check: mktemp に失敗した（検査の出力の置き場）" >&2; exit 2; }
+  SERIAL_LOG="$log"   # 中断されたら cleanup が消す
   if [ "$VERBOSE" = 1 ]; then
-    (cd "$ROOT" && bash -c "$cmd") || rc=$?
+    # 流しながら、--retry の分類用にファイルにも残す
+    { (cd "$ROOT" && bash -c "$cmd") 2>&1 || echo "$?" >"$log.rc"; } | tee "$log"
+    [ -f "$log.rc" ] && { rc="$(cat "$log.rc")"; rm -f "$log.rc"; }
   else
-    log="$(mktemp)" || { echo "harness check: mktemp に失敗した（検査の出力の置き場）" >&2; exit 2; }
-    SERIAL_LOG="$log"   # 中断されたら cleanup が消す
     (cd "$ROOT" && bash -c "$cmd") >"$log" 2>&1 || rc=$?
     if [ "$rc" -eq 0 ]; then grep -E "$WARN_RE" "$log"; else cat "$log"; fi
-    rm -f "$log"; SERIAL_LOG=""
   fi
-  record "$name" "$cmd" "$rc" $((SECONDS - start))
+  record "$name" "$cmd" "$rc" $((SECONDS - start)) "$base" "$rerun" "$log"
+  rm -f "$log"; SERIAL_LOG=""
 }
 
-record() { # <表示名> <コマンド> <終了コード> <秒>  — 結果の行を出し、集計に足す
-  local name="$1" cmd="$2" rc="$3" sec="$4"
+record() { # <表示名> <コマンド> <終了コード> <秒> [<元の表示名> <rerun> <出力のファイル>]  — 結果の行を出し、集計に足す
+  local name="$1" cmd="$2" rc="$3" sec="$4" base="${5:-$1}" rerun="${6:-}" out="${7:-}" keep=""
   if [ "$rc" -eq 0 ]; then
     printf '   PASS (%ss)\n' "$sec"; pass=$((pass + 1))
   else
     printf '   FAIL (%ss) (%s)\n' "$sec" "$cmd"; fail=$((fail + 1)); failed_names+=("$name")
+    if [ "$RETRY" = 1 ]; then
+      [ -n "$RETRY_DIR" ] || RETRY_DIR="$(mktemp -d)" || { echo "harness check: mktemp -d に失敗した（回し直しの置き場）" >&2; exit 2; }
+      keep="$RETRY_DIR/f${#F_NAME[@]}.log"
+      if [ -n "$out" ] && [ -f "$out" ]; then cp "$out" "$keep"; else : >"$keep"; fi
+      F_BASE+=("$base"); F_NAME+=("$name"); F_CMD+=("$cmd"); F_RERUN+=("$rerun"); F_LOG+=("$keep")
+    fi
   fi
   timings="${timings}${sec}	${name}
 "
@@ -486,7 +539,7 @@ run_queue() {
         printf '── %s\n' "${Q_NAME[$printed]}"
         read -r rc sec <"$tmpd/$printed.done"
         if [ "$VERBOSE" = 1 ] || [ "$rc" -ne 0 ]; then cat "$tmpd/$printed.log"; else grep -E "$WARN_RE" "$tmpd/$printed.log"; fi
-        record "${Q_NAME[$printed]}" "${Q_CMD[$printed]}" "$rc" "$sec"
+        record "${Q_NAME[$printed]}" "${Q_CMD[$printed]}" "$rc" "$sec" "${Q_BASE[$printed]}" "${Q_RERUN[$printed]}" "$tmpd/$printed.log"
         printed=$((printed + 1))
       done
     else
@@ -500,6 +553,42 @@ run_queue() {
 # shellcheck disable=SC1090
 source "$CHECKS"
 run_queue
+
+# ---- 落ちた検査の回し直しと分類（--retry / --task。決定 0024）----
+# 既知の失敗は回し直さない。それ以外は 1 回だけ単独で（並列にせず）回し直す。rerun を書いた検査はそのコマンドで、
+# 1 回目の出力のファイルを HARNESS_CHECK_FAILED_LOG で渡す（落ちた spec だけを回し直すため）。
+CL_TASK=""; CL_FLAKY=""; CL_KNOWN=""; task_n=0
+TECH_DEBT="${HARNESS_TECH_DEBT:-$ROOT/docs/tech-debt.md}"
+known_failure() { # <表示名>  docs/tech-debt.md の「既知の失敗」を含む行に `<表示名>` があり、返済済でない
+  [ -f "$TECH_DEBT" ] || return 1
+  grep -F '既知の失敗' "$TECH_DEBT" 2>/dev/null | grep -vF '返済済' | grep -qF "\`$1\`"
+}
+join_cl() { if [ -n "$1" ]; then printf '%s, %s' "$1" "$2"; else printf '%s' "$2"; fi; }
+if [ "$RETRY" = 1 ] && [ "${#F_NAME[@]}" -gt 0 ]; then
+  echo
+  echo "── 落ちた検査の回し直し（--retry。1 回だけ単独で）"
+  i=0
+  while [ "$i" -lt "${#F_NAME[@]}" ]; do
+    b="${F_BASE[$i]}"
+    if known_failure "$b"; then
+      echo "   分類: ${F_NAME[$i]} = 既知の失敗（docs/tech-debt.md に載っている。回し直さない）"
+      CL_KNOWN="$(join_cl "$CL_KNOWN" "$b")"
+    else
+      rcmd="${F_RERUN[$i]:-${F_CMD[$i]}}"
+      printf '── %s（回し直し）\n' "${F_NAME[$i]}"
+      s0=$SECONDS; r=0
+      (cd "$ROOT" && HARNESS_CHECK_RERUN=1 HARNESS_CHECK_FAILED_LOG="${F_LOG[$i]}" bash -c "$rcmd") </dev/null 2>&1 || r=$?
+      if [ "$r" -eq 0 ]; then
+        echo "   分類: ${F_NAME[$i]} = 単独で回し直して通った（$((SECONDS - s0))s。${rcmd}）"
+        CL_FLAKY="$(join_cl "$CL_FLAKY" "$b")"
+      else
+        echo "   分類: ${F_NAME[$i]} = このタスクのせい（回し直しても落ちた。$((SECONDS - s0))s。${rcmd}）"
+        CL_TASK="$(join_cl "$CL_TASK" "$b")"; task_n=$((task_n + 1))
+      fi
+    fi
+    i=$((i + 1))
+  done
+fi
 
 echo
 echo "harness check: pass=$pass fail=$fail skipped=$skipped  (${SECONDS}s)"
@@ -563,8 +652,44 @@ if [ "$FAST" = 0 ] && [ "$product" -eq 0 ] && [ "$unaffected" -eq 0 ]; then
   echo "    テスト基盤が無ければ登録も導入もせず、完了報告に 1 行書く。"
 fi
 [ -n "$STALE_MSG" ] && echo "  $STALE_MSG"
+final=0
 if [ "$fail" -gt 0 ]; then
   printf '  failed: %s\n' "${failed_names[@]}"
   echo "  失敗した検査の出力を読み、修復手順があればそれに従う。無ければ直した後に検査側へ手順を足す。"
-  exit 1
+  final=1
+  if [ "$RETRY" = 1 ]; then
+    echo "  分類（--retry）: このタスクのせい=[${CL_TASK}] 単独で回し直して通った=[${CL_FLAKY}] 既知の失敗=[${CL_KNOWN}]"
+    [ "$task_n" -eq 0 ] && { echo "  このタスクのせいの失敗は無いので、終了コードは 0。報告に分類を書く。"; final=0; }
+  fi
 fi
+# ---- 5 行以内の要約（--log / --task）----
+if [ -n "$LOG_FILE" ]; then
+  {
+    head_sha="$(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null || echo -)"
+    printf 'harness check: pass=%s fail=%s skipped=%s (%ss) HEAD=%s' "$pass" "$fail" "$skipped" "$SECONDS" "$head_sha"
+    [ -n "$SINCE" ] && printf ' since=%.12s' "$SINCE"
+    [ -n "$TASK_ID" ] && printf ' task=%s' "$TASK_ID"
+    echo
+    if [ "$fail" -gt 0 ]; then
+      if [ "$RETRY" = 1 ]; then
+        line="落ちた検査:"
+        [ -n "$CL_TASK" ] && line="$line このタスクのせい=[${CL_TASK}]"
+        [ -n "$CL_FLAKY" ] && line="$line 単独で回し直して通った=[${CL_FLAKY}]"
+        [ -n "$CL_KNOWN" ] && line="$line 既知の失敗=[${CL_KNOWN}]"
+        echo "$line"
+      else
+        old_ifs="$IFS"; IFS=','; echo "落ちた検査: ${failed_names[*]}"; IFS="$old_ifs"
+      fi
+    fi
+    note=""
+    [ "$SCOPE_OUT_N" -gt 0 ] && note="${note} 範囲の外の変更 ${SCOPE_OUT_N} 件（WARN out of scope）。"
+    [ "$FAST" = 0 ] && [ "$product" -eq 0 ] && [ "$unaffected" -eq 0 ] && note="${note} プロダクトの検査が 0 件（NOTE）。"
+    [ -n "$STALE_MSG" ] && note="${note} 入っている版が manifest の固定と違う（harness install）。"
+    warn_n="$(grep -cE "$WARN_RE" "$LOG_FILE" 2>/dev/null || true)"
+    [ "${warn_n:-0}" -gt "$SCOPE_OUT_N" ] && note="${note} WARN $((warn_n - SCOPE_OUT_N)) 行。"
+    [ -n "$note" ] && echo "注意:${note}"
+    echo "ログ: ${LOG_SHOW}（落ちた検査の出力は grep -n -A30 '^── <表示名>' で読む。全文を読まない）"
+  } >&3
+  SUMMARY_DONE=1
+fi
+exit "$final"

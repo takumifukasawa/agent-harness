@@ -41,7 +41,7 @@ CLI は `bash .harness/bin/harness <cmd>`（以下 `harness` と略す。PATH �
 3. **乖離を潰す**: 依頼内容と spec の違い、曖昧な箇所、未確定事項を**1 件ずつ**ユーザーに確認する。まとめて聞かない。合意した結果は spec に**書き戻す**。規律に関わる合意（ロックの取り方、やらないこと）は該当パスの `AGENTS.md` に書く。該当パスに `AGENTS.md` が無ければ作る。規律が本当に無いなら「規律はルート AGENTS.md のみ」と明示できる状態にする。
 4. **設計判断**: 複数案あるものは `docs/decisions/NNNN-*.md` に採用案・落選案・理由。
 5. **止まる条件**: 乖離が 1 件でも未解決なら次に進まない。`progress.json` の `open_questions` に残し、`phase` は `prepare` のままセッションを終える。
-6. **タスク分解**: 1 タスク = 1 セッションで終わる粒度。依存順に並べ、各タスクに次を付けて `stages.json` に書く。
+6. **タスク分解**: 1 タスク = 実装役 1 体が **60 turn 前後**で終わる粒度（実装役のコストは turn 数 × その時点の context の大きさで、turn 数の 2 乗に近い形で増える。110〜125 turn の実装役は context が 210k〜307k まで膨らんだ）。UI と純粋なロジックは別のタスクにする。依存順に並べ、各タスクに次を付けて `stages.json` に書く。
    - `acceptance`: 受け入れ条件。文で数件。「設定で無効にしている対象には作成できない」程度の粒度。テストに落とせる形。
    - `spec_refs`: 読ませる spec の節（`docs/spec/x.md#見出し`）。
    - `rules`: 守らせる規律ファイル（該当パスの `AGENTS.md`）。無い場合は空配列にし、指示に「規律はルート AGENTS.md のみ」と書く。
@@ -70,8 +70,10 @@ title: <タイトル>
 受け入れ条件:
   - ...
 触ってよい範囲: src/api/**, spec/api/**
+触る入口: src/api/users.ts:42 の createUser、spec/api/users.spec.ts（分かる範囲で関数名・行番号まで。探す turn が減る）
 やり方: TDD（失敗するテスト → 通す最小実装 → 整える）。各段階でコミット。コミットメッセージに task_id を入れる。
-検査: 終わったら `bash .harness/bin/harness check --since <start_commit>`（このタスクで変わったファイルに関係する検査だけ。`related` を書いた検査は関係するテストだけ）を**前面（フォアグラウンド）で**回し、出力を report に貼る。report の先頭に、検査したコミット（`git rev-parse HEAD`）、要約の行（`harness check: pass=… fail=…`）、落ちた検査ごとの分類（tech-debt に載った既知の失敗 / 単独で回し直して通った / このタスクのせい）を書く。`--full` は最終レビューの前に統括が回すので、実装役は付けない（遅い。決定 0015）。裏プロセスで走らせて自分の完了待ちにすると止まる。
+検査: 終わったら `bash .harness/bin/harness check --task T03 --since <start_commit>`（このタスクで変わったファイルに関係する検査だけ。`related` を書いた検査は関係するテストだけ）を**前面（フォアグラウンド）で**回す。出力は `.harness/state/reports/T03-check.log` に書かれ、標準出力には 5 行以内の要約（検査したコミット・件数・落ちた検査の分類・ログのパス）だけが出る。その要約を report の先頭に貼る。ログは全文を読まず、落ちた検査だけを `grep -n -A30 '^── <表示名>'` で読む。終了コードが 0 でなければ「このタスクのせい」を直して回し直す。`--full` は最終レビューの前に統括が回すので、実装役は付けない（遅い。決定 0015）。裏プロセスで走らせて自分の完了待ちにすると止まる。
+自分で回すテスト: 出力はファイルに書き、終了コードと grep した失敗の行だけを読む（全出力を流さない。決定 0024）。
 CHANGELOG: 利用者に影響する変更を入れたら `CHANGELOG.md` の `[Unreleased]` に書く（挙動変更と「プロジェクト側で必要な作業」）。不要なら report に「不要」と書く。
 返すもの（これ以外は report に書く）: status(done|blocked|failed), commit, questions[], report_path, note_for_next
 report_path: .harness/state/reports/T03.md（コミットしない。.harness/state/ は gitignore 対象で、git add -f で入れない）
@@ -116,7 +118,7 @@ report_path: .harness/state/reports/T03.md（コミットしない。.harness/st
 ### 2.3 完了を自分で判定する（3 点すべて）
 
 1. **検査**: 実装役と同じ検査を同じコミットで丸ごと回し直さない（決定 0018。重い通し試験が 1 回 10 分を超えるプロジェクトでは、1 タスクの 4 分の 1 が同じ結果の待ち時間だった）。
-   - **軽い確かめ直し**（既定）: 作業ツリーの `git rev-parse HEAD` が report の「検査したコミット」と同じで、`git status --porcelain` が空なら、`bash .harness/bin/harness check --fast`（pre-commit と同じ数秒〜数分の検査。`--fast` は `--since` と一緒に使えない。差分に絞る lint などは、実装役の各コミットの pre-commit で走っている）を自分で叩き、重い検査の結果は report の要約の行と失敗の分類から読む。分類の無い失敗が 1 つでもあれば認めない。
+   - **軽い確かめ直し**（既定）: 作業ツリーの `git rev-parse HEAD` が report の「検査したコミット」（`--task` の要約の `HEAD=`）と同じで、`git status --porcelain` が空なら、`bash .harness/bin/harness check --fast`（pre-commit と同じ数秒〜数分の検査。`--fast` は `--since` と一緒に使えない。差分に絞る lint などは、実装役の各コミットの pre-commit で走っている）を自分で叩き、重い検査の結果は report の要約の行と失敗の分類から読む。分類の無い失敗が 1 つでもあれば認めない。
    - **丸ごと回す**: 次のどれかなら `bash .harness/bin/harness check --since <start_commit>` を自分で叩く。report に検査の出力や検査したコミットが無い / 検査の後に HEAD が動いた / 失敗に分類が無い / タスクが検査の仕組み自体（`.harness/checks.sh`、テストのランナー、fixture）を変えた。
    - フルは今までどおり §3 の前と push の前に統括が回す（ここで全部の検査が取り込んだ結果の上で走る）。
    - 統括が回した検査の終了コードで分岐する。

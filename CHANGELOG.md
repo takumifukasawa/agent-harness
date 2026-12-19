@@ -3,6 +3,19 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.11.0] - 2026-12-19
+
+- 追加: **`harness check --task <ID>`**（[決定 0024](docs/decisions/0024-implementer-check-summary.md)）。実装役のタスクごとの検査を 1 コマンドにした。`--since`（無ければ `auto`）で差分に関係する検査を回し、出力は `.harness/state/reports/<ID>-check.log` に書き、標準出力には 5 行以内の要約（件数・検査した HEAD・起点・落ちた検査の分類・ログのパス）だけを出す。落ちた検査は 1 回だけ単独で回し直し、「このタスクのせい / 単独で回し直して通った / 既知の失敗」に分類する。既知の失敗は `docs/tech-debt.md` の「既知の失敗」を含む行（返済済を除く）に `` `<表示名>` `` があるもので、回し直さない。終了コードは「このタスクのせい」が 1 つでもあれば 1、無ければ 0。導入先の実測で、実装役のコストは turn 数 × context の大きさで増え、検査の結果を grep・再実行・分類する turn と、大きな出力が context に残ることが効いていたため。
+- 追加: `--log <file>`（出力をファイルへ、標準出力は要約だけ）と `--retry`（落ちた検査を 1 回だけ回し直して分類）は `--task` 無しでも使える。
+- 追加: `checks.sh` の `check` に `rerun "<コマンド>"`。回し直しにそのコマンドを使い、1 回目の出力のファイルを `HARNESS_CHECK_FAILED_LOG` で渡す（落ちた spec だけを回し直すため）。
+- 変更（役割文・task-orchestrate）: 実装役は `harness check --task <ID> --since <start_commit>` を回し、要約の行を report に貼る。ログは全文を読まず、落ちた検査だけを `grep -n -A30 '^── <表示名>'` で読む。自分で回すテストの出力もファイルに書き、終了コードと grep した行だけを読む。統括は 1 タスクを実装役 1 体が 60 turn 前後で終わる大きさに分け（UI と純粋なロジックは分ける）、指示に触る入口（関数名・ファイルと行番号）を書く。
+- 回帰: `tests/check-runner.sh` C61〜C70。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。コミットに出るのは `.harness/manifest.json` と `AGENTS.md`。`docs/roles/` と `.harness/checks.sh` は seed なので update では変わらない。
+  2. task-orchestrate を使うプロジェクトは、`docs/roles/implementer.md` の手順 4 と `docs/roles/orchestrator.md` に今回の変更を写す（agent-harness の `harness/docs-template/roles/` との差分を見る）。実装役への指示を自分で書いているなら（`.harness/state/instructions/` など）、検査の行を `harness check --task <ID> --since <start_commit>` に変える。
+  3. 既知の失敗を `docs/tech-debt.md` に書いているなら、「既知の失敗: `<checks.sh の表示名>`」の形にする（この形でないと「このタスクのせい」に分類される）。
+  4. 落ちた e2e の spec だけを回し直せるなら、`checks.sh` のその検査に `rerun "<コマンド>"` を足す（`HARNESS_CHECK_FAILED_LOG` から落ちた spec を拾う）。
+
 ## [2.10.0] - 2026-12-18
 
 - 追加: **Codex でも、配布物の無い worktree・clone に固定バージョンが入り、標準 deny が効く**（[決定 0023](docs/decisions/0023-codex-entry-in-user-hooks.md)）。`harness self-install` が Codex の個人の `hooks.json`（`--codex-home <dir>`、無ければ `$CODEX_HOME` か `~/.codex`）に、新しいサブコマンド `harness user-hook session-start` / `pre-tool-use` を呼ぶ hook を置く。Codex のプロジェクトの hook（`.codex/hooks.json`）は worktree ごとに信頼し直しが要るが、個人の hook は一度信頼すればどのプロジェクトでも動く（Codex CLI 0.178.0 の実機で確認）。session-start は配布物があれば現在地（`session-start.sh`）を文脈に渡す。Codex はその session で置いたスキルを拾い直さないので、入れた session ではスキルの `SKILL.md` を直接読むよう model に伝える。

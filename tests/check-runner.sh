@@ -355,6 +355,60 @@ run
 run --jobs 2
 { printf '%s' "$OUT" | grep -q '^WARN  something' && ! printf '%s' "$OUT" | grep -q 'out-ok'; } && ok "C60: 並列でも同じ" || ng "C60"
 
+# ---- C61〜C70: --log / --retry / --task（2.11.0。決定 0024。実装役の context を膨らませない）----
+P2="$WORK/p2"; mkdir -p "$P2/.harness" "$P2/docs" && git init -q "$P2"
+g2() { git -C "$P2" -c user.email=t@example.com -c user.name=t "$@"; }
+echo a >"$P2/a.txt"; g2 add -A; g2 commit -q -m base
+BASE2="$(git -C "$P2" rev-parse HEAD)"
+echo b >>"$P2/a.txt"; g2 commit -q -am task
+F="$WORK/flaky"; rm -f "$F"
+printf '%s\n' \
+  'check "ok" "echo out-ok"' \
+  'check "always ng" "echo out-ng-long; exit 1"' \
+  "check \"flaky\" \"[ -e $F ] && exit 0; touch $F; echo out-flaky; exit 1\"" \
+  'check "debt" "echo out-debt; exit 1"' \
+  'check "paid" "exit 1"' >"$P2/.harness/checks.sh"
+cat >"$P2/docs/tech-debt.md" <<'EOF_TD'
+| 1 | 既知の失敗: `debt` が環境で落ちる | x | 2026-12-19 | 未着手 |
+| 2 | 既知の失敗: `paid` | x | 2026-12-19 | 返済済 (abc) |
+| 3 | `always ng` の速さ | x | 2026-12-19 | 未着手 |
+EOF_TD
+run2() { OUT="$(cd "$P2" && bash "$RUNNER" "$@" 2>&1)"; RC=$?; }
+run2 --task T03 --since "$BASE2"
+LOG2="$P2/.harness/state/reports/T03-check.log"
+lines="$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')"
+{ [ "$lines" -le 5 ] && [ -f "$LOG2" ] && printf '%s' "$OUT" | grep -q '^harness check: pass=1 fail=4 ' \
+  && printf '%s' "$OUT" | grep -q 'task=T03' && printf '%s' "$OUT" | grep -q '^ログ: .harness/state/reports/T03-check.log' \
+  && ! printf '%s' "$OUT" | grep -q 'out-ng-long' && grep -q 'out-ng-long' "$LOG2"; } \
+  && ok "C61: --task は出力をログに書き、標準出力は 5 行以内の要約だけ" || ng "C61"
+{ printf '%s' "$OUT" | grep -q 'このタスクのせい=\[always ng, paid\]' && printf '%s' "$OUT" | grep -q '単独で回し直して通った=\[flaky\]' \
+  && printf '%s' "$OUT" | grep -q '既知の失敗=\[debt\]'; } \
+  && ok "C62: 落ちた検査を分類する（tech-debt の既知の失敗 / 単独で通った / このタスクのせい。返済済と「既知の失敗」の無い行は既知にしない）" || ng "C62"
+{ [ "$RC" -eq 1 ] && [ "$(grep -c '^── debt（回し直し）' "$LOG2")" -eq 0 ] && grep -q '^── flaky（回し直し）' "$LOG2"; } \
+  && ok "C63: このタスクのせいがあれば終了コード 1。既知の失敗は回し直さない" || ng "C63"
+rm -f "$F"
+printf '%s\n' 'check "ok" "true"' "check \"flaky\" \"[ -e $F ] && exit 0; touch $F; exit 1\"" 'check "debt" "exit 1"' >"$P2/.harness/checks.sh"
+run2 --task T04 --since "$BASE2" --jobs 3
+{ [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q '単独で回し直して通った=\[flaky\] 既知の失敗=\[debt\]' && ! printf '%s' "$OUT" | grep -q 'このタスクのせい'; } \
+  && ok "C64: このタスクのせいが無ければ終了コード 0（並列でも分類する）" || ng "C64"
+printf '%s\n' 'check rerun "[ -s \"\$HARNESS_CHECK_FAILED_LOG\" ] && grep -q spec-b \"\$HARNESS_CHECK_FAILED_LOG\" && [ \"\$HARNESS_CHECK_RERUN\" = 1 ]" "e2e" "echo failed: spec-b; exit 1"' >"$P2/.harness/checks.sh"
+run2 --task T05 --since "$BASE2"
+{ [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q '単独で回し直して通った=\[e2e\]'; } \
+  && ok "C65: rerun を書いた検査は、1 回目の出力のファイルを HARNESS_CHECK_FAILED_LOG で受けたそのコマンドで回し直す" || ng "C65"
+printf '%s\n' 'check "ng" "exit 1"' >"$P2/.harness/checks.sh"
+run2 --since "$BASE2"
+{ [ "$RC" -eq 1 ] && ! printf '%s' "$OUT" | grep -q '回し直し'; } && ok "C66: --retry も --task も無ければ回し直さない（今までどおり）" || ng "C66"
+run2 --retry --log "$WORK/r.log"
+{ [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q 'このタスクのせい=\[ng\]' && grep -q '^── ng（回し直し）' "$WORK/r.log"; } \
+  && ok "C67: --retry と --log は --task 無しでも使える" || ng "C67"
+run2 --task T06 --since no-such-ref
+{ [ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q '要約を出す前に止まった（終了コード 2）' && printf '%s' "$OUT" | grep -q 'no-such-ref'; } \
+  && ok "C68: ログに書くモードで途中で止まっても、末尾を添えて標準出力で言う" || ng "C68"
+run2 --task T07 --full
+{ [ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q -- '--task は --full'; } && ok "C69: --task は --full と一緒に使えない" || ng "C69"
+run2 --task '../x'
+{ [ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q 'id（../x）は'; } && ok "C70: --task の id にパスの区切りを許さない" || ng "C70"
+
 echo
 echo "tests/check-runner.sh: pass=$passed fail=$failed"
 [ "$failed" = 0 ] || { printf '  failed: %s\n' "${failed_names[@]}"; exit 1; }
