@@ -409,6 +409,18 @@ run2 --task T07 --full
 run2 --task '../x'
 { [ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q 'id（../x）は'; } && ok "C70: --task の id にパスの区切りを許さない" || ng "C70"
 
+# ---- C71〜C73: 落ちた検査の出力が大きければ reporter の案内を出す（2.12.0。決定 0025）----
+printf '%s\n' 'check "big" "seq 1 250; exit 1"' 'check "small" "seq 1 10; exit 1"' 'check "bigok" "seq 1 500"' >"$P2/.harness/checks.sh"
+run2 --since "$BASE2"
+{ [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q 'NOTE: 落ちた検査の出力が 200 行を超えた（big 250 行）' && printf '%s' "$OUT" | grep -q 'check-tuning'; } \
+  && ok "C71: 落ちた検査の出力が 200 行を超えれば、その検査と行数を挙げて reporter の案内を出す（通った検査・小さい出力は挙げない）" || ng "C71"
+OUT="$(cd "$P2" && HARNESS_FAIL_OUTPUT_LINES=5 bash "$RUNNER" --since "$BASE2" 2>&1)"
+printf '%s' "$OUT" | grep -q '（big 250 行, small 10 行）' && ok "C72: 閾値は HARNESS_FAIL_OUTPUT_LINES で変えられる" || ng "C72"
+run2 --task T08 --since "$BASE2"
+lines="$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')"
+{ [ "$lines" -le 5 ] && printf '%s' "$OUT" | grep -q '^注意:.*落ちた出力が 200 行超（big 250 行'; } \
+  && ok "C73: --task の要約では注意の行に入れる（5 行以内のまま）" || ng "C73"
+
 echo
 echo "tests/check-runner.sh: pass=$passed fail=$failed"
 [ "$failed" = 0 ] || { printf '  failed: %s\n' "${failed_names[@]}"; exit 1; }

@@ -3,6 +3,17 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.12.0] - 2026-12-19
+
+- 追加: **スキル `check-tuning`**（[決定 0025](docs/decisions/0025-check-tuning-skill.md)）。品質の下限は保ったまま、検査とテストを最速・エージェントの token 最安に見直す手順。測る → 指針に照らす（テストの層、`fast` / `on` / `related`、並列、落ちたときの出力を短くする reporter、失敗出力の直し方、`rerun`、既知の失敗、実装役が自分で回すテストのコマンド）→ 下限を確かめる → `.harness/checks.sh` と `AGENTS.md` に書く → 前後を比べる。検査は減らさず回す場所を移すだけにし、重い検査を移したら `--full` が必ず回る経路（task-orchestrate、リリース手順、CI、`PUSH_FULL_CHECK=always`）を確かめる。
+- 追加: **`harness check` は、落ちた検査の出力が 200 行を超えたら、その検査と行数を挙げて reporter を短くする案内（NOTE）を出す。** 落ちた出力はエージェントの context に載り、以降の全 turn で送り直されるため。判定は変えない。閾値は `HARNESS_FAIL_OUTPUT_LINES`。`--task` の要約では「注意」の行に入れる。
+- 変更（task-orchestrate）: 実装役への指示の雛形に「受け入れ条件のテストは確かめられる一番安い層に書く」を足した。§1.7（検査を用意する）から `check-tuning` を指す。`checks.seed.sh`・雛形の役割文・`harness` スキルの導入手順からも指す。
+- 回帰: `tests/check-runner.sh` C71〜C73。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。コミットに出るのは `.harness/manifest.json`、`AGENTS.md`、`.gitignore`（新しいスキルの配布物のパス）。
+  2. **一度 `check-tuning` スキルを回す**（「検査を見直して」で発火する）。結果を `.harness/checks.sh`、該当パスの `AGENTS.md`（テストの層の分け方と、実装役が自分で回すテストのコマンド）、`docs/decisions/` に書き、`harness check --full` が通ることを確かめてコミットする。
+  3. task-orchestrate を使うなら、`docs/roles/implementer.md` の手順 1 に「確かめられる一番安い層に書く」を写す（seed なので update では変わらない）。
+
 ## [2.11.0] - 2026-12-19
 
 - 追加: **`harness check --task <ID>`**（[決定 0024](docs/decisions/0024-implementer-check-summary.md)）。実装役のタスクごとの検査を 1 コマンドにした。`--since`（無ければ `auto`）で差分に関係する検査を回し、出力は `.harness/state/reports/<ID>-check.log` に書き、標準出力には 5 行以内の要約（件数・検査した HEAD・起点・落ちた検査の分類・ログのパス）だけを出す。落ちた検査は 1 回だけ単独で回し直し、「このタスクのせい / 単独で回し直して通った / 既知の失敗」に分類する。既知の失敗は `docs/tech-debt.md` の「既知の失敗」を含む行（返済済を除く）に `` `<表示名>` `` があるもので、回し直さない。終了コードは「このタスクのせい」が 1 つでもあれば 1、無ければ 0。導入先の実測で、実装役のコストは turn 数 × context の大きさで増え、検査の結果を grep・再実行・分類する turn と、大きな出力が context に残ることが効いていたため。

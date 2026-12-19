@@ -49,7 +49,7 @@ CLI は `bash .harness/bin/harness <cmd>`（以下 `harness` と略す。PATH �
    - `test_scope`（任意）: このタスクが変える範囲と、それを確かめる検査。`{"paths": ["src/api/**"], "tests": ["spec/api/x.spec.ts"], "note": "…"}`。`paths` はパスのグロブ（`*` は `/` もまたぐ、末尾 `/` はその下全部、`**/` は 0 段にも合う）、`tests` はテストのパスか `checks.sh` の表示名（任意）。差分だけでは「このタスクがモジュール X を変えるつもりだった」と「Y に漏れた」を見分けられないので、意図をここに書く。`harness task start` がタスクを走らせる作業ツリーに写し、`harness check --since` が検査に `HARNESS_TASK_SCOPE` で渡して `paths` の外の変更を WARN で言う（`docs/spec/task-test-scope.md`）。プロジェクトの「変わったファイル → 回すテスト」の hook はこれを読んで、差分から選んだテストに宣言した範囲のテストを足せる。
    - `depends_on`: 先に終わっていなければならないタスク id。
    - `model`: そのエージェントで有効なモデル名。設計余地あり（データモデル・状態遷移）→ 上位、決まった型で足す・テスト追加 → 下位。**Claude / Codex ともタスク単位で指定できる**（Claude はサブエージェント起動時に、Codex は `codex exec --model <MODEL>` で）。`inherit` は「起動時に指定しない」の意味で、Claude Code ではサブエージェント既定（`CLAUDE_CODE_SUBAGENT_MODEL`、未設定なら Claude Code の既定）になり、メインセッションと同じモデルになるとは限らない。**分解案をユーザーに提示するとき、この `model` も一緒に示す**（合意の対象）。
-7. **検査を用意する**: 各タスクの `acceptance` が `.harness/checks.sh` の検査で判定できるかを確認し、足りなければ検査を登録する（テスト実行、テスト件数 > 0、変更ファイルが `files_scope` 内、依存方向、フラグ OFF で既存挙動）。seed 直後の `checks.sh` にはプロダクトの検査が 0 件（`harness check` が NOTE を出す）。**このままだと検査は常に pass し、完了判定が空洞化する。**
+7. **検査を用意する**（初めてなら、または検査が遅い・落ちた出力が大きいなら、先に `.agents/skills/check-tuning/SKILL.md` で見直す）: 各タスクの `acceptance` が `.harness/checks.sh` の検査で判定できるかを確認し、足りなければ検査を登録する（テスト実行、テスト件数 > 0、変更ファイルが `files_scope` 内、依存方向、フラグ OFF で既存挙動）。seed 直後の `checks.sh` にはプロダクトの検査が 0 件（`harness check` が NOTE を出す）。**このままだと検査は常に pass し、完了判定が空洞化する。**
 8. **分解案をユーザーに提示して合意**を取る。合意したら `phase: "iterate"`、`current_task` を最初のタスクに、`progress.total` をタスク数に。`docs/plans/active/<slug>.md` を作り、`progress.plan` にそのパスを入れ、`docs/handoff.md` から参照する。
 
 ## 2. 反復フェーズ（1 セッション = 1 タスク）
@@ -72,6 +72,7 @@ title: <タイトル>
 触ってよい範囲: src/api/**, spec/api/**
 触る入口: src/api/users.ts:42 の createUser、spec/api/users.spec.ts（分かる範囲で関数名・行番号まで。探す turn が減る）
 やり方: TDD（失敗するテスト → 通す最小実装 → 整える）。各段階でコミット。コミットメッセージに task_id を入れる。
+テストの層: 受け入れ条件のテストは、それを確かめられる一番安い層に書く（純粋なロジックは unit。e2e は画面や境界をまたぐ流れだけ）。層の分け方は規律に従う。
 検査: 終わったら `bash .harness/bin/harness check --task T03 --since <start_commit>`（このタスクで変わったファイルに関係する検査だけ。`related` を書いた検査は関係するテストだけ）を**前面（フォアグラウンド）で**回す。出力は `.harness/state/reports/T03-check.log` に書かれ、標準出力には 5 行以内の要約（検査したコミット・件数・落ちた検査の分類・ログのパス）だけが出る。その要約を report の先頭に貼る。ログは全文を読まず、落ちた検査だけを `grep -n -A30 '^── <表示名>'` で読む。終了コードが 0 でなければ「このタスクのせい」を直して回し直す。`--full` は最終レビューの前に統括が回すので、実装役は付けない（遅い。決定 0015）。裏プロセスで走らせて自分の完了待ちにすると止まる。
 自分で回すテスト: 出力はファイルに書き、終了コードと grep した失敗の行だけを読む（全出力を流さない。決定 0024）。
 CHANGELOG: 利用者に影響する変更を入れたら `CHANGELOG.md` の `[Unreleased]` に書く（挙動変更と「プロジェクト側で必要な作業」）。不要なら report に「不要」と書く。
