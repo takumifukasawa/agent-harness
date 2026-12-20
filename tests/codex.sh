@@ -41,6 +41,50 @@ fi
 
 DENY="$WORK/cx/.harness/scripts/codex-deny.sh"
 
+# 配る hooks.json の形が Codex に読めること（2.14.1）。Codex CLI 0.179.0 はトップレベルに description と hooks
+# 以外のキーがあるとファイル全体を捨て、hook が 1 つも登録されない（実機。2.14.0 の "_harness" がこれで落ちた）。
+# 未知のイベント名は警告なしで無視される（実機）ので、イベント名も Codex のものに限る。
+# 見るのは正本・導入されたコピー・self-install が置く個人の hooks.json。jq か node で読む（どちらも無ければ飛ばす）。
+CODEX_TOP_KEYS="description hooks"
+CODEX_EVENTS="SessionStart UserPromptSubmit PreToolUse PermissionRequest PostToolUse SubagentStart SubagentStop Stop"
+json_keys() { # <file> <top|events> → キーを 1 行ずつ。読めなければ非 0
+  if command -v jq >/dev/null 2>&1; then
+    case "$2" in top) jq -r 'keys[]' "$1";; events) jq -r '.hooks | keys[]' "$1";; esac
+  elif command -v node >/dev/null 2>&1; then
+    node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
+      for (const k of Object.keys(process.argv[2]==="top"?j:j.hooks)) console.log(k)' "$1" "$2"
+  else return 2; fi
+}
+expect_codex_hooks_shape() { # <file> <ラベル>
+  local f="$1" k bad="" top events
+  if ! command -v jq >/dev/null 2>&1 && ! command -v node >/dev/null 2>&1; then
+    printf 'SKIP  形: %s（jq も node も無い）\n' "$2"; return 0
+  fi
+  top="$(json_keys "$f" top 2>/dev/null)" || { ng "形: $2 は JSON として読める" "読めない: $f"; return 0; }
+  for k in $top; do
+    case " $CODEX_TOP_KEYS " in *" $k "*) ;; *) bad="$bad $k";; esac
+  done
+  case " $(printf '%s ' $top)" in *" hooks "*) ;; *) bad="$bad (hooks が無い)";; esac
+  if [ -z "$bad" ]; then ok "形: $2 のトップレベルは description と hooks だけ"
+  else ng "形: $2 のトップレベルは description と hooks だけ" "Codex が受け付けないキー:$bad"; fi
+  bad=""
+  events="$(json_keys "$f" events 2>/dev/null)"
+  for k in $events; do
+    case " $CODEX_EVENTS " in *" $k "*) ;; *) bad="$bad $k";; esac
+  done
+  if [ -z "$bad" ]; then ok "形: $2 のイベント名は Codex のもの"
+  else ng "形: $2 のイベント名は Codex のもの" "Codex に無いイベント（黙って無視される）:$bad"; fi
+}
+expect_codex_hooks_shape "$REPO/harness/adapters/codex/hooks.json" "正本 harness/adapters/codex/hooks.json"
+expect_codex_hooks_shape "$WORK/cx/.codex/hooks.json" "導入された .codex/hooks.json"
+mkdir -p "$WORK/uh-home" "$WORK/uh-bin"
+(cd "$WORK/cx" && bash "$REPO/bin/harness" self-install --dir "$WORK/uh-bin" --codex-home "$WORK/uh-home") >/dev/null 2>&1
+if [ -f "$WORK/uh-home/hooks.json" ]; then
+  expect_codex_hooks_shape "$WORK/uh-home/hooks.json" "self-install が置く個人の hooks.json"
+else
+  ng "形: self-install が個人の hooks.json を置く" "$WORK/uh-home/hooks.json が無い"
+fi
+
 # ---------------------------------------------------------------- 2. 実効性
 # hook の入力は Codex 実機で採取した形（2026-09-21 / CLI 0.154.0）:
 #   {"tool_name":"Bash","tool_input":{"command":"..."},"hook_event_name":"PreToolUse", ...}
@@ -223,6 +267,38 @@ trusted_hash = \"sha256:dummy\"")"
 case "$out" in
   *"OK"*"標準 deny hook"*"信頼されている"*) ok "診断: 両方そろえば OK";;
   *) ng "診断: 両方そろえば OK" "OK の行が出ていない";;
+esac
+
+# 読めない hooks.json は、信頼の有無とは別の FAIL で言う（2.14.1）。信頼済みの config.toml を置いても OK にしない
+TRUSTED_CFG="[projects.\"$CXROOT\"]
+trust_level = \"trusted\"
+
+[hooks.state.\"$CXROOT/.codex/hooks.json:pre_tool_use:0:0\"]
+trusted_hash = \"sha256:dummy\""
+HJ="$WORK/cx/.codex/hooks.json"; cp "$HJ" "$WORK/hooks.json.orig"
+expect_doctor_load_fail() { # <ラベル> <出力に含まれるべき語>
+  out="$(run_doctor_with_home "$TRUSTED_CFG")"
+  case "$out" in
+    *"FAIL"*"Codex が .codex/hooks.json を読めない"*"$2"*) ;;
+    *) ng "診断: $1 → 読み込み失敗の FAIL" "その FAIL が出ていない"; return 0;;
+  esac
+  case "$out" in
+    *"標準 deny hook"*"信頼されている"*|*"標準 deny hook が効いていない"*)
+      ng "診断: $1 → 読み込み失敗の FAIL" "信頼の行も出ている（読めないのに信頼を語っている）";;
+    *) ok "診断: $1 → 読み込み失敗の FAIL（信頼の行は出さない）";;
+  esac
+}
+sed 's/"description":/"_harness":/' "$WORK/hooks.json.orig" > "$HJ"
+expect_doctor_load_fail "2.14.0 の _harness が残った hooks.json" "_harness"
+printf '{\n  "hooks": {\n' > "$HJ"
+expect_doctor_load_fail "括弧が閉じていない hooks.json" "閉じていない"
+printf '{\n  "description": "x"\n}\n' > "$HJ"
+expect_doctor_load_fail "hooks の無い hooks.json" "hooks が無い"
+cp "$WORK/hooks.json.orig" "$HJ"
+out="$(run_doctor_with_home "$TRUSTED_CFG")"
+case "$out" in
+  *"読めない"*) ng "診断: 配った hooks.json では読み込み失敗を出さない" "FAIL が出た";;
+  *) ok "診断: 配った hooks.json では読み込み失敗を出さない";;
 esac
 
 # Codex を使わないプロジェクトでは、この診断そのものを出さない

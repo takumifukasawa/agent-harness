@@ -3,6 +3,15 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.14.1] - 2026-12-20
+
+- 修正: **Codex がプロジェクトの `.codex/hooks.json` を読めず、標準 deny の hook が 1 つも登録されていなかった。** 配布用 `harness/adapters/codex/hooks.json` のトップレベルの説明キー `_harness` を `description` に変えた（値と hook の中身は同じ）。Codex CLI 0.179.0 はトップレベルに `description` と `hooks` 以外のキーがあるとファイル全体を捨てる（app-server の `hooks/list` が 「unknown field `_harness`, expected `description` or `hooks`」を warnings に出す。実機）。このため `/hooks` の PreToolUse は「No hooks installed for this event.」になり、信頼する操作もできなかった。Codex 向けにハーネスが置く設定はほかに `harness self-install` が書く個人の `hooks.json` があるが、こちらは `_harness` を持たない。Claude の `settings.fragment.json` の `_harness` は `.claude/settings.json` へマージされないので影響しない。
+- 追加: **`harness doctor` は、Codex が `.codex/hooks.json` を読めない状態を FAIL で言い、未信頼の WARN と分ける。** JSON の括弧・引用符が閉じていない、トップレベルに `description` と `hooks` 以外のキーがある、`hooks` が無い、のどれかで FAIL にし、そのときは信頼の診断を出さない。bash と awk だけで見る（jq があれば JSON の構文も見る）。
+- 回帰: `tests/codex.sh`（正本・導入コピー・個人の `hooks.json` のトップレベルのキーとイベント名、doctor の読み込み失敗）、`tests/lockfile.sh` L22（2.14.0 の導入先が update で直り、手で同じ修正を当てた導入先も `modified=0` に戻る）。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。コミットに出るのは `.harness/manifest.json` と `AGENTS.md`。`.codex/hooks.json` は ignore 済みなのでコミットには出ない。手で `description` に直していた導入先も、update の後は `harness status` が `modified=0` に戻る。
+  2. Codex を使う PC では、update の後に Codex で `/hooks` を開き、PreToolUse の hook を信頼する（これまで読めていなかったので、まだ信頼されていない）。`harness doctor` の Codex の行が OK になれば済み。
+
 ## [2.14.0] - 2026-12-20
 
 - 変更: **Claude の settings 断片で `git reset --hard*` と `git branch -D*` を deny から ask に移した**（[決定 0027](docs/decisions/0027-ask-for-branch-delete-and-reset.md)、[issue #27](https://github.com/takumifukasawa/agent-harness/issues/27)）。ユーザーが承認した操作まで deny で止まり、人間が手で打つか revert で代えていたため。毎回ダイアログで承認が要るので黙っては走らない。`harness update` が既存の `.claude/settings.json` の deny から 2 つを消し（`_retired`）、ask に足す。`git push --force*` / `git push -f*` / `gh repo delete*` は deny のまま。

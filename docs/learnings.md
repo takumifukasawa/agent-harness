@@ -4,6 +4,11 @@
      形式は「症状 → 原因 → 対処（再発したらまず X を見る）」。日付は絶対日付。
      プロジェクト非依存のものには [harness候補] を付ける。 -->
 
+## 2026-12-20 Codex の `/hooks` が「No hooks installed」なのは、未信頼ではなく読み込みの失敗のことがある [harness候補]
+- 症状: Codex の `/hooks` → PreToolUse が「No hooks installed for this event.」。プロジェクトを信頼しても hook を信頼する操作が出ない。`harness doctor` は「hook 定義が信頼されていない」の WARN を出していた。
+- 原因: Codex はトップレベルに `description` と `hooks` 以外のキーがある `hooks.json` を丸ごと捨てる（CLI 0.179.0）。配布用の `hooks.json` に説明用の `_harness` を置いていた。未信頼のときと画面の見え方が似ていて、doctor も区別していなかった。
+- 対処 / 再発したら: まず app-server の `hooks/list` の `warnings` を見る（手順は `harness/adapters/codex/README.md` の「`hooks.json` に置けるキー」）。説明やメタ情報は `description` に入れ、独自のキーを足さない。
+
 ## 2026-12-10 素の PowerShell / cmd の `bash` は WSL のことがある [harness候補]
 - 症状: `harness.cmd` を PowerShell から呼ぶと `/bin/bash: D:\…\harness: No such file or directory`。Git Bash の中から `cmd //c` で試すと動くので気づきにくい。
 - 原因: Git のインストーラが PATH に足すのは `Git\cmd`（`git.exe` だけ）。`bash` は `C:\Windows\System32\bash.exe`（WSL）に解決される。Git Bash から起動した cmd は Git Bash の PATH を引き継ぐので再現しない。
