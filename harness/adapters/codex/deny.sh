@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # agent-harness managed: Codex の PreToolUse hook。標準 deny（AGENTS.md の「やらないこと」）を機械で止める。
-# 対象は .claude/settings.json の deny と同じ 5 つ（エージェントを問わず同じに止まることが目的）。
+# 対象は AGENTS.md の「やらないこと」の 5 つ。Claude 側は git reset --hard と git branch -D を ask にした（2.14.0、決定 0027）が、
+# Codex の PreToolUse hook は permissionDecision "ask" に対応していない（0.178.0 で実測。返すと hook の失敗扱いで素通りする）ので、ここは deny のまま。
 #
 # Codex は PreToolUse hook の stdin に JSON を 1 つ渡す（実測 2026-09-21 / CLI 0.154.0）:
 #   {"tool_name":"Bash","tool_input":{"command":"..."},"hook_event_name":"PreToolUse", ...}
