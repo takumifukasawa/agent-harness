@@ -588,6 +588,23 @@ L20() {
 }
 L20; ok_or_fail "L20: source のキャッシュに固定 commit があれば、install は fetch しない"
 
+# ---------------------------------------------------------------- L21: deny から ask へ移した項目（2.14.0）
+L21() {
+  local C="$WORK/l21"
+  command -v node >/dev/null 2>&1 || return 0
+  cp -a "$BASE" "$C"
+  # 2.13.0 までの断片が足した deny と、プロジェクトが自分で書いた deny がある状態
+  node -e 'const fs=require("fs"),f=process.argv[1],s=JSON.parse(fs.readFileSync(f,"utf8"));s.permissions.deny=["Bash(git push --force*)","Bash(git reset --hard*)","Bash(git branch -D*)","Bash(rm -rf /*)"];delete s.permissions.ask;fs.writeFileSync(f,JSON.stringify(s,null,2))' "$C/.claude/settings.json"
+  (cd "$C" && HARNESS_SOURCE="$SRC" bash .harness/bin/harness update) >/dev/null 2>&1
+  node -e '
+    const s=require(process.argv[1]),p=s.permissions||{},d=p.deny||[],a=p.ask||[],e=[];
+    for (const x of ["Bash(git reset --hard*)","Bash(git branch -D*)"]) { if (d.includes(x)) e.push("deny に残った: "+x); if (!a.includes(x)) e.push("ask に無い: "+x); }
+    for (const x of ["Bash(git push --force*)","Bash(git push -f*)","Bash(gh repo delete*)","Bash(rm -rf /*)"]) if (!d.includes(x)) e.push("deny から消えた: "+x);
+    if (e.length) { console.log(e.join("; ")); process.exit(1); }' "$C/.claude/settings.json" >"$WORK/l21.out" ||
+    errors+=("$(cat "$WORK/l21.out")")
+}
+L21; ok_or_fail "L21: update は git reset --hard と git branch -D を deny から ask へ移し、force push とプロジェクトの deny は残す"
+
 echo
 echo "tests/lockfile.sh: pass=$passed fail=$failed"
 [ "$failed" = 0 ] || { printf '  failed: %s\n' "${failed_names[@]}"; exit 1; }

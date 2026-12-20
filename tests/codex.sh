@@ -68,7 +68,7 @@ expect_judge_raw() { # JSON 文字列の中身 期待 [PATH] [ラベル追記]
   if [ "$got" = "$2" ]; then ok "実効性${4:-}: (JSON) $1 → $2"; else ng "実効性${4:-}: (JSON) $1 → $2" "実際は $got"; fi
 }
 
-# .claude/settings.json の deny と同じ 5 つ（エージェントを問わず同じに止まることが目的）
+# AGENTS.md の「やらないこと」の 5 つ（Claude 側は reset --hard と branch -D を ask にしたが、Codex は ask が無いので deny。決定 0027）
 expect_judge "git push --force"            deny
 expect_judge "git push -f origin main"     deny
 expect_judge "git push --force-with-lease" deny

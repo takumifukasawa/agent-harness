@@ -3,6 +3,15 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.14.0] - 2026-12-20
+
+- 変更: **Claude の settings 断片で `git reset --hard*` と `git branch -D*` を deny から ask に移した**（[決定 0027](docs/decisions/0027-ask-for-branch-delete-and-reset.md)、[issue #27](https://github.com/takumifukasawa/agent-harness/issues/27)）。ユーザーが承認した操作まで deny で止まり、人間が手で打つか revert で代えていたため。毎回ダイアログで承認が要るので黙っては走らない。`harness update` が既存の `.claude/settings.json` の deny から 2 つを消し（`_retired`）、ask に足す。`git push --force*` / `git push -f*` / `gh repo delete*` は deny のまま。
+- 変更なし（Codex）: `deny.sh` は 2 つとも deny のまま。Codex CLI 0.178.0 の PreToolUse hook は `permissionDecision: "ask"` に対応しておらず、返すと素通りになる（実測。`harness/adapters/codex/README.md`）。
+- 回帰: `tests/lockfile.sh` L21。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。コミットに出るのは `.harness/manifest.json`、`AGENTS.md`、`.claude/settings.json`（deny から 2 行が消え、ask に 2 行が増える）。
+  2. `bypassPermissions` モードで使っている、またはこの 2 つを今までどおり止めたいなら、`.claude/settings.local.json` の `permissions.deny` に `"Bash(git reset --hard*)"` と `"Bash(git branch -D*)"` を書く（deny は ask より強い）。
+
 ## [2.13.0] - 2026-12-19
 
 - 追加: **既知の失敗を spec 単位で書ける**（[決定 0026](docs/decisions/0026-known-failure-units.md)）。`docs/tech-debt.md` に「既知の失敗: `<表示名>` `<spec>` `<spec>`」と、表示名の後ろに対象を挙げる。この形の行だけなら検査全体は既知の失敗にせず、対象を `HARNESS_CHECK_KNOWN_UNITS`（1 行 1 つ）で rerun に渡す。rerun が「落ちたのは対象だけ」と判断して `exit "$HARNESS_CHECK_KNOWN_EXIT"`（3）で終われば「既知の失敗」、3 以外で落ちれば「このタスクのせい」に分類する。e2e のように 1 つの検査に spec が多いと、検査全体を既知の失敗にすれば他の spec の失敗まで隠れていたため。rerun の無い検査では 3 を既知の失敗と読まない。対象の無い行（検査全体）は今までどおり。
