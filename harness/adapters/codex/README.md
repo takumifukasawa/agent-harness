@@ -13,6 +13,13 @@
 | `docs/roles/<role>.md` | `.agents/skills/role-<role>/SKILL.md` | `harness init/update` が生成（generated）。**`$role-implementer` のように明示呼び出しできることを実機で確認**。統括は `task-orchestrate` の手順で新しいスレッドから呼ぶ |
 | 役割ごとのモデル | `codex exec --model <MODEL>`（`-c model="..."` でも可） | **タスク単位で指定できる（2026-09-23、codex-cli 0.154.0 の `codex exec --help` で確認）**。Claude のサブエージェント単位の指定と同じ粒度なので、`stages.json` の `model` を両方のアダプタで同じように使える。以前ここは「Codex は指定できないので `inherit`」と書いていたが誤りだった |
 
+## `hooks.json` に置けるキー（2026-12-20、Codex CLI 0.179.0 / macOS で実機確認）
+
+- **トップレベルに置けるのは `description` と `hooks` だけ（実機）。** ほかのキーがあると Codex はファイル全体を捨て、hook が 1 つも登録されない。`/hooks` には「No hooks installed for this event.」と出て、信頼する操作もできない。2.14.0 までの `_harness` がこれに当たった。
+- 読み込みエラーは app-server の `hooks/list`（params `{"cwds": ["<プロジェクトの絶対パス>"]}`）の結果の `warnings` に出る（例: 「unknown field `_harness`, expected `description` or `hooks` at line 2 column 12」）。
+- トップレベルより下は緩い（実機）。`hooks` の中の未知のイベント名、matcher グループやハンドラの未知のキーは、警告なしで無視される。イベント名を打ち間違えると、その hook は黙って走らない。
+- `tests/codex.sh` が、正本・導入コピー・`self-install` の個人の `hooks.json` のトップレベルのキーとイベント名を見る。`harness doctor` はトップレベルのキーで読み込みの失敗を FAIL にし、未信頼の WARN と分ける。
+
 ## `permissionDecision: "ask"` は使えない（2026-12-20、Codex CLI 0.178.0 / macOS で実機確認。[決定 0027](../../../docs/decisions/0027-ask-for-branch-delete-and-reset.md)）
 
 - **PreToolUse hook が `"ask"` を返すと、Codex は「PreToolUse hook returned unsupported permissionDecision:ask」と出して hook の失敗扱いにし、コマンドはそのまま走る（実機）。** 確認を出させる用途には使えず、`deny` を `ask` に変えると素通りになる。

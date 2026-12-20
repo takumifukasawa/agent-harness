@@ -1,5 +1,5 @@
 {
-  "_harness": "managed by agent-harness — 直すなら harness/adapters/codex/hooks.json（正本）を直して harness update",
+  "description": "managed by agent-harness — 直すなら harness/adapters/codex/hooks.json（正本）を直して harness update",
   "hooks": {
     "PreToolUse": [
       {

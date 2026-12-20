@@ -505,7 +505,47 @@ case ",$mf_agents," in
       # (2) さらに hook 定義ごとに信頼されている必要がある（実測 2026-09-21 / Codex CLI 0.154.0。
       # trust_level だけでは hook が 1 つも発火しなかった）。つまり core.hooksPath と同じで
       # clone しただけでは効かないので、ここで見て直し方を案内する。
+      # 信頼より先に、Codex がファイルを読めるかを見る。読めないと hook は 1 つも登録されず、/hooks に
+      # 「No hooks installed」と出て信頼する操作もできない（未信頼とは直し方が違う）。Codex CLI 0.179.0 は
+      # トップレベルに description と hooks 以外のキーがあるとファイル全体を捨てる（実機。2.14.0 までの
+      # "_harness" がこれに当たった）。bash と awk だけで見る（node / jq は任意）。
+      codex_load_err=""
       if [ -f "$ROOT/.codex/hooks.json" ]; then
+        codex_top_keys="$(awk '
+          BEGIN { depth = 0; instr = 0; esc = 0; s = ""; bad = 0 }
+          {
+            line = $0 "\n"
+            for (i = 1; i <= length(line); i++) {
+              c = substr(line, i, 1)
+              if (instr) {
+                if (esc) { esc = 0; s = s c; continue }
+                if (c == "\\") { esc = 1; s = s c; continue }
+                if (c == "\"") { instr = 0; last = s; havestr = 1; continue }
+                s = s c; continue
+              }
+              if (c == "\"") { instr = 1; s = ""; continue }
+              if (c == ":" && havestr && depth == 1) print last
+              if (c != " " && c != "\t" && c != "\n" && c != "\r") havestr = 0
+              if (c == "{" || c == "[") depth++
+              if (c == "}" || c == "]") { depth--; if (depth < 0) bad = 1 }
+            }
+          }
+          END { if (depth != 0 || instr || bad) print "\001unbalanced" }
+        ' "$ROOT/.codex/hooks.json" 2>/dev/null)"
+        if printf '%s\n' "$codex_top_keys" | grep -q "$(printf '\001')unbalanced"; then
+          codex_load_err="JSON の括弧か引用符が閉じていない"
+        elif command -v jq >/dev/null 2>&1 && ! jq empty "$ROOT/.codex/hooks.json" >/dev/null 2>&1; then
+          codex_load_err="JSON として読めない（jq empty が失敗）"
+        else
+          codex_bad_keys="$(printf '%s\n' "$codex_top_keys" | grep -v '^$' | grep -vxE 'description|hooks' | tr '\n' ' ' | sed 's/ $//')"
+          [ -n "$codex_bad_keys" ] && codex_load_err="トップレベルに Codex が受け付けないキーがある: ${codex_bad_keys}（置けるのは description と hooks だけ）"
+          printf '%s\n' "$codex_top_keys" | grep -qx 'hooks' || codex_load_err="${codex_load_err:+${codex_load_err}。}トップレベルに hooks が無い"
+        fi
+      fi
+      if [ -n "$codex_load_err" ]; then
+        report FAIL "Codex が .codex/hooks.json を読めない: ${codex_load_err}。hook が 1 つも登録されず、/hooks で信頼する操作もできない（未信頼とは別の状態）" \
+          "bash .harness/bin/harness update で配布元の内容に戻す。手で直したなら Codex の app-server の hooks/list の warnings で読み込みエラーを確かめる"
+      elif [ -f "$ROOT/.codex/hooks.json" ]; then
         codex_cfg="${CODEX_HOME:-${HOME:-}/.codex}/config.toml"
         if [ ! -f "$codex_cfg" ]; then
           report INFO "Codex の設定（${codex_cfg}）がこの PC に無いため、標準 deny の hook が効いているか確認できない" \

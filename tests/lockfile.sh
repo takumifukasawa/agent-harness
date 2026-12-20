@@ -605,6 +605,40 @@ L21() {
 }
 L21; ok_or_fail "L21: update は git reset --hard と git branch -D を deny から ask へ移し、force push とプロジェクトの deny は残す"
 
+# ---------------------------------------------------------------- L22: Codex の hooks.json の _harness（2.14.1）
+# 2.14.0 で入れた導入先が update で直ること。手で同じ修正を当てていた導入先（status が modified=1）も、
+# update で衝突にも restore にもならず modified=0 に戻ること。
+L22() {
+  local S="$WORK/src22" A="$WORK/l22a" B="$WORK/l22b" st
+  mkdir -p "$S" && cp -R "$REPO/harness" "$REPO/bin" "$REPO/VERSION" "$REPO/CHANGELOG.md" "$S/" || { errors+=("source の準備に失敗"); return; }
+  sed -i.bak 's/"description":/"_harness":/' "$S/harness/adapters/codex/hooks.json" && rm -f "$S/harness/adapters/codex/hooks.json.bak"
+  g -C "$S" init -q -b main . && g -C "$S" add -A && g -C "$S" commit -q -m old || { errors+=("old の commit に失敗"); return; }
+  for C in "$A" "$B"; do
+    mkdir -p "$C" && g -C "$C" init -q -b main . && g -C "$C" commit -q --allow-empty -m init &&
+      (cd "$C" && bash "$S/bin/harness" init --source "$S") >/dev/null 2>&1 || { errors+=("$C の init に失敗"); return; }
+    grep -q '"_harness"' "$C/.codex/hooks.json" || { errors+=("前提: old の source が _harness を配っていない"); return; }
+  done
+  cp "$REPO/harness/adapters/codex/hooks.json" "$S/harness/adapters/codex/hooks.json"
+  g -C "$S" commit -q -am new
+  # B は導入先で先に手で直した状態（配布元の修正と同じ内容）
+  cp "$REPO/harness/adapters/codex/hooks.json" "$B/.codex/hooks.json"
+  st="$(cd "$B" && HARNESS_SOURCE="$S" bash .harness/bin/harness status 2>&1)"
+  printf '%s\n' "$st" | grep -q 'modified=1 ' || errors+=("前提: 手で直した B の status が modified=1 になっていない")
+  for C in "$A" "$B"; do
+    OUT="$(cd "$C" && HARNESS_SOURCE="$S" bash .harness/bin/harness update 2>&1)"; CODE=$?
+    [ "$CODE" = 0 ] || errors+=("$(basename "$C"): update の終了コード $CODE")
+    cmp -s "$C/.codex/hooks.json" "$REPO/harness/adapters/codex/hooks.json" ||
+      errors+=("$(basename "$C"): update 後の .codex/hooks.json が新しい正本と一致しない")
+    printf '%s\n' "$OUT" | grep -qE 'CONFLICT .codex/hooks.json|restore .codex/hooks.json' &&
+      errors+=("$(basename "$C"): .codex/hooks.json が衝突か restore になった")
+    st="$(cd "$C" && HARNESS_SOURCE="$S" bash .harness/bin/harness status 2>&1)"
+    printf '%s\n' "$st" | grep -q 'modified=0 missing=0' || errors+=("$(basename "$C"): update 後の status が modified=0 missing=0 でない")
+    (cd "$C" && CODEX_HOME="$WORK/no-codex" bash .harness/bin/harness doctor 2>&1) | grep -q 'hooks.json を読めない' &&
+      errors+=("$(basename "$C"): update 後も doctor が hooks.json を読めないと言う")
+  done
+}
+L22; ok_or_fail "L22: 2.14.0 の _harness 入り .codex/hooks.json は update で直り、手で直していた導入先も modified=0 に戻る"
+
 echo
 echo "tests/lockfile.sh: pass=$passed fail=$failed"
 [ "$failed" = 0 ] || { printf '  failed: %s\n' "${failed_names[@]}"; exit 1; }
