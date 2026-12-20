@@ -421,6 +421,36 @@ lines="$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')"
 { [ "$lines" -le 5 ] && printf '%s' "$OUT" | grep -q '^注意:.*落ちた出力が 200 行超（big 250 行'; } \
   && ok "C73: --task の要約では注意の行に入れる（5 行以内のまま）" || ng "C73"
 
+# ---- C74〜C78: rerun に related のファイルと spec 単位の既知の失敗を渡す（2.13.0。決定 0026）----
+# checks.sh 自体が範囲で変わると全部回す（related を使わない）ので、checks.sh を commit してから起点を取る
+printf '%s\n' 'check related "echo got; exit 1; :" rerun "printf %s \"\$HARNESS_CHECK_RELATED_FILES\" | grep -qx src/x.ts" "unit" "exit 1"' >"$P2/.harness/checks.sh"
+g2 add -A; g2 commit -q -m checks; BASE3="$(git -C "$P2" rev-parse HEAD)"
+mkdir -p "$P2/src"; echo s >"$P2/src/x.ts"; g2 add -A; g2 commit -q -m src
+run2 --task T09 --since "$BASE3"
+{ [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q '単独で回し直して通った=\[unit\]'; } \
+  && ok "C74: related で回した検査の rerun に、渡したファイルを HARNESS_CHECK_RELATED_FILES で渡す" || ng "C74"
+cat >"$P2/docs/tech-debt.md" <<'EOF_TD'
+| 1 | 既知の失敗: `e2e` `narrow.spec.ts` `wide.spec.ts` | x | 2026-12-19 | 未着手 |
+| 2 | 既知の失敗: `e2e` `old.spec.ts` | x | 2026-12-19 | 返済済 (abc) |
+EOF_TD
+printf '%s\n' 'check rerun "u=\$(printf %s \"\$HARNESS_CHECK_KNOWN_UNITS\" | paste -sd , -); [ \"\$u\" = narrow.spec.ts,wide.spec.ts ] && exit \"\$HARNESS_CHECK_KNOWN_EXIT\"; exit 9" "e2e" "exit 1"' >"$P2/.harness/checks.sh"
+run2 --task T10 --since "$BASE2"
+{ [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q '既知の失敗=\[e2e\]'; } \
+  && ok "C75: 表示名の後ろに対象を挙げた行は、対象を HARNESS_CHECK_KNOWN_UNITS で rerun に渡し、終了コード 3 なら既知の失敗（返済済の行の対象は渡さない）" || ng "C75"
+printf '%s\n' 'check rerun "exit 1" "e2e" "exit 1"' >"$P2/.harness/checks.sh"
+run2 --task T11 --since "$BASE2"
+{ [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q 'このタスクのせい=\[e2e\]'; } \
+  && ok "C76: 対象を挙げた行があっても、rerun が 3 以外で落ちればこのタスクのせい（検査全体を既知にしない）" || ng "C76"
+printf '%s\n' 'check "e2e" "exit 3"' >"$P2/.harness/checks.sh"
+run2 --task T12 --since "$BASE2"
+{ [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q 'このタスクのせい=\[e2e\]' \
+  && grep -q 'rerun が無いので切り分けられない' "$P2/.harness/state/reports/T12-check.log"; } \
+  && ok "C77: rerun の無い検査は終了コード 3 でも既知にせず、rerun を書くよう言う" || ng "C77"
+printf '| 1 | 既知の失敗: `e2e` | x | 2026-12-19 | 未着手 |\n| 2 | 既知の失敗: `e2e` `narrow.spec.ts` | x | 2026-12-19 | 未着手 |\n' >"$P2/docs/tech-debt.md"
+run2 --task T13 --since "$BASE2"
+{ [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q '既知の失敗=\[e2e\]' && ! grep -q '^── e2e（回し直し）' "$P2/.harness/state/reports/T13-check.log"; } \
+  && ok "C78: 対象の無い行（検査全体）が 1 つでもあれば、今までどおり検査全体を既知の失敗にして回し直さない" || ng "C78"
+
 echo
 echo "tests/check-runner.sh: pass=$passed fail=$failed"
 [ "$failed" = 0 ] || { printf '  failed: %s\n' "${failed_names[@]}"; exit 1; }

@@ -34,7 +34,11 @@
 #            単独で通った = 回し直しで通った / このタスクのせい = 回し直しても落ちた。
 #            終了コードは「このタスクのせい」が 1 つでもあれば 1、無ければ 0。checks.sh で `rerun "<コマンド>"` を
 #            書いた検査は、回し直しにそのコマンドを使う（HARNESS_CHECK_FAILED_LOG=<1 回目の出力のファイル>を渡す。
-#            落ちた spec だけを回し直すため）。
+#            落ちた spec だけを回し直すため）。related で回した検査なら、渡したファイルを 1 行 1 つで
+#            HARNESS_CHECK_RELATED_FILES に入れる（2.13.0。1 回目の出力から spec を拾えないときに同じ範囲を回し直すため）。
+#            tech-debt の行が「既知の失敗: `<表示名>` `<spec など>` …」と表示名の後ろに対象を挙げていれば、その検査
+#            全体は既知の失敗にしない（2.13.0。決定 0026）。rerun に対象を 1 行 1 つで HARNESS_CHECK_KNOWN_UNITS に渡し、
+#            rerun が「落ちたのは対象だけ」と判断して終了コード 3（HARNESS_CHECK_KNOWN_EXIT）で終われば既知の失敗に分類する。
 #   --task <ID>: 実装役のタスクごとの検査（2.11.0。決定 0024）。--since（無ければ auto）に --retry を足し、
 #            ログを .harness/state/reports/<ID>-check.log に書く（--log で変えられる）。
 #
@@ -170,7 +174,7 @@ pass=0; fail=0; skipped=0
 product=0    # seed 以外の検査（プロダクトの検査）の実行件数。0 なら pass は何も保証しない（決定 0012）
 failed_names=()
 # --retry のための、落ちた検査の記録（表示名の元の名前・コマンド・rerun のコマンド・1 回目の出力）
-F_BASE=(); F_NAME=(); F_CMD=(); F_RERUN=(); F_LOG=()
+F_BASE=(); F_NAME=(); F_CMD=(); F_RERUN=(); F_LOG=(); F_RELF=()
 timings=""   # "<秒>\t<表示名>" の行を貯める。遅い順の要約に使う（配列だと空のとき set -u で落ちる）
 # --fast で、これより長くかかった fast の検査を最後に言う（pre-commit のたびに走るので、重い検査に fast を
 # 付けるとコミットが遅くなる。2026-11-25 に 1 秒 → 約 4.6 分になっていた。決定 0015）。判定はしない（落とさない）
@@ -195,7 +199,7 @@ resolve_jobs() {
   case "$j" in ''|*[!0-9]*|0) echo "harness check: 並列数（${j}）は 1 以上の数字か auto。1（直列）で回す" >&2; j=1 ;; esac
   JOBS="$j"
 }
-Q_NAME=(); Q_CMD=(); Q_SERIAL=(); Q_BASE=(); Q_RERUN=()
+Q_NAME=(); Q_CMD=(); Q_SERIAL=(); Q_BASE=(); Q_RERUN=(); Q_RELF=()
 
 # ---- 差分（既定。--full / --fast / --only のときは使わない）----
 # 変わったファイル = push していないコミット（HEAD から上流に無い分）+ コミットしていない変更 + 追跡していない新しいファイル。
@@ -451,7 +455,7 @@ check() {
   # --since で related があれば、変わったファイル（今あるもの）だけを渡して関係するテストを選ばせる。
   # --fast なら、ステージしたファイルだけを渡す（pre-commit で整形・lint をリポジトリ全体にかけない）。
   # 消したファイルがあると、それを import していたテストを選べないので本来のコマンドを回す。
-  local rel_files="" use_rel=0
+  local rel_files="" use_rel=0 relf=""
   if [ -n "$related" ]; then
     if [ -n "$SINCE" ] && [ "$CHANGED_MODE" = 1 ] && [ "$DELETED" = 0 ]; then
       rel_files="$CHANGED"; use_rel=1
@@ -463,7 +467,8 @@ check() {
     local f args="" nf=0
     while IFS= read -r f; do
       [ -n "$f" ] && [ -e "$ROOT/$f" ] || continue
-      args="$args $(printf '%q' "$f")"; nf=$((nf + 1))
+      args="$args $(printf '%q' "$f")"; nf=$((nf + 1)); relf="${relf}${f}
+"
     done <<EOF_REL
 $rel_files
 EOF_REL
@@ -478,7 +483,7 @@ EOF_REL
   esac
   resolve_jobs
   if [ "$JOBS" -gt 1 ]; then
-    Q_NAME+=("$name"); Q_CMD+=("$cmd"); Q_SERIAL+=("$serial"); Q_BASE+=("$base"); Q_RERUN+=("$rerun"); return
+    Q_NAME+=("$name"); Q_CMD+=("$cmd"); Q_SERIAL+=("$serial"); Q_BASE+=("$base"); Q_RERUN+=("$rerun"); Q_RELF+=("$relf"); return
   fi
   printf '── %s\n' "$name"
   local start=$SECONDS rc=0 log
@@ -492,13 +497,13 @@ EOF_REL
     (cd "$ROOT" && bash -c "$cmd") >"$log" 2>&1 || rc=$?
     if [ "$rc" -eq 0 ]; then grep -E "$WARN_RE" "$log"; else cat "$log"; fi
   fi
-  record "$name" "$cmd" "$rc" $((SECONDS - start)) "$base" "$rerun" "$log"
+  record "$name" "$cmd" "$rc" $((SECONDS - start)) "$base" "$rerun" "$log" "$relf"
   rm -f "$log"; SERIAL_LOG=""
 }
 
 join_cl() { if [ -n "$1" ]; then printf '%s, %s' "$1" "$2"; else printf '%s' "$2"; fi; }
-record() { # <表示名> <コマンド> <終了コード> <秒> [<元の表示名> <rerun> <出力のファイル>]  — 結果の行を出し、集計に足す
-  local name="$1" cmd="$2" rc="$3" sec="$4" base="${5:-$1}" rerun="${6:-}" out="${7:-}" keep=""
+record() { # <表示名> <コマンド> <終了コード> <秒> [<元の表示名> <rerun> <出力のファイル> <related で渡したファイル>]  — 結果の行を出し、集計に足す
+  local name="$1" cmd="$2" rc="$3" sec="$4" base="${5:-$1}" rerun="${6:-}" out="${7:-}" relf="${8:-}" keep=""
   if [ "$rc" -eq 0 ]; then
     printf '   PASS (%ss)\n' "$sec"; pass=$((pass + 1))
   else
@@ -511,7 +516,7 @@ record() { # <表示名> <コマンド> <終了コード> <秒> [<元の表示�
       [ -n "$RETRY_DIR" ] || RETRY_DIR="$(mktemp -d)" || { echo "harness check: mktemp -d に失敗した（回し直しの置き場）" >&2; exit 2; }
       keep="$RETRY_DIR/f${#F_NAME[@]}.log"
       if [ -n "$out" ] && [ -f "$out" ]; then cp "$out" "$keep"; else : >"$keep"; fi
-      F_BASE+=("$base"); F_NAME+=("$name"); F_CMD+=("$cmd"); F_RERUN+=("$rerun"); F_LOG+=("$keep")
+      F_BASE+=("$base"); F_NAME+=("$name"); F_CMD+=("$cmd"); F_RERUN+=("$rerun"); F_LOG+=("$keep"); F_RELF+=("$relf")
     fi
   fi
   timings="${timings}${sec}	${name}
@@ -549,7 +554,7 @@ run_queue() {
         printf '── %s\n' "${Q_NAME[$printed]}"
         read -r rc sec <"$tmpd/$printed.done"
         if [ "$VERBOSE" = 1 ] || [ "$rc" -ne 0 ]; then cat "$tmpd/$printed.log"; else grep -E "$WARN_RE" "$tmpd/$printed.log"; fi
-        record "${Q_NAME[$printed]}" "${Q_CMD[$printed]}" "$rc" "$sec" "${Q_BASE[$printed]}" "${Q_RERUN[$printed]}" "$tmpd/$printed.log"
+        record "${Q_NAME[$printed]}" "${Q_CMD[$printed]}" "$rc" "$sec" "${Q_BASE[$printed]}" "${Q_RERUN[$printed]}" "$tmpd/$printed.log" "${Q_RELF[$printed]}"
         printed=$((printed + 1))
       done
     else
@@ -569,9 +574,19 @@ run_queue
 # 1 回目の出力のファイルを HARNESS_CHECK_FAILED_LOG で渡す（落ちた spec だけを回し直すため）。
 CL_TASK=""; CL_FLAKY=""; CL_KNOWN=""; task_n=0
 TECH_DEBT="${HARNESS_TECH_DEBT:-$ROOT/docs/tech-debt.md}"
-known_failure() { # <表示名>  docs/tech-debt.md の「既知の失敗」を含む行に `<表示名>` があり、返済済でない
-  [ -f "$TECH_DEBT" ] || return 1
-  grep -F '既知の失敗' "$TECH_DEBT" 2>/dev/null | grep -vF '返済済' | grep -qF "\`$1\`"
+KNOWN_EXIT=3
+# docs/tech-debt.md の「既知の失敗」を含み返済済でない行のうち、`<表示名>` を含む行を見る。
+#   表示名の後ろに `…` が無い行がある → "whole"（検査全体が既知の失敗）
+#   後ろに `…` が並ぶ行だけ → その中身を 1 行 1 つ（spec など。rerun が判断する対象）
+#   当たる行が無い → 何も出さない
+known_units() { # <表示名>
+  [ -f "$TECH_DEBT" ] || return 0
+  grep -F '既知の失敗' "$TECH_DEBT" 2>/dev/null | grep -vF '返済済' | awk -v key="\`$1\`" '
+    { i = index($0, key); if (!i) next
+      rest = substr($0, i + length(key)); n = 0
+      while (match(rest, /`[^`]+`/)) { print substr(rest, RSTART + 1, RLENGTH - 2); n++; rest = substr(rest, RSTART + RLENGTH) }
+      if (n == 0) whole = 1 }
+    END { if (whole) print "\001whole" }' | awk '/^\001whole$/ { w = 1; next } { u[++n] = $0 } END { if (w) print "\001whole"; else for (i = 1; i <= n; i++) print u[i] }'
 }
 if [ "$RETRY" = 1 ] && [ "${#F_NAME[@]}" -gt 0 ]; then
   echo
@@ -579,15 +594,23 @@ if [ "$RETRY" = 1 ] && [ "${#F_NAME[@]}" -gt 0 ]; then
   i=0
   while [ "$i" -lt "${#F_NAME[@]}" ]; do
     b="${F_BASE[$i]}"
-    if known_failure "$b"; then
+    units="$(known_units "$b")"
+    if [ "$units" = "$(printf '\001whole')" ]; then
       echo "   分類: ${F_NAME[$i]} = 既知の失敗（docs/tech-debt.md に載っている。回し直さない）"
       CL_KNOWN="$(join_cl "$CL_KNOWN" "$b")"
     else
       rcmd="${F_RERUN[$i]:-${F_CMD[$i]}}"
       printf '── %s（回し直し）\n' "${F_NAME[$i]}"
+      if [ -n "$units" ] && [ -z "${F_RERUN[$i]}" ]; then
+        echo "   docs/tech-debt.md に、この検査の一部（$(printf '%s' "$units" | paste -sd ' ' -)）が既知の失敗として載っているが、rerun が無いので切り分けられない。checks.sh のこの検査に rerun \"<コマンド>\" を書き、HARNESS_CHECK_KNOWN_UNITS の対象だけが落ちたら終了コード 3 で終える。"
+      fi
       s0=$SECONDS; r=0
-      (cd "$ROOT" && HARNESS_CHECK_RERUN=1 HARNESS_CHECK_FAILED_LOG="${F_LOG[$i]}" bash -c "$rcmd") </dev/null 2>&1 || r=$?
-      if [ "$r" -eq 0 ]; then
+      (cd "$ROOT" && HARNESS_CHECK_RERUN=1 HARNESS_CHECK_FAILED_LOG="${F_LOG[$i]}" HARNESS_CHECK_RELATED_FILES="${F_RELF[$i]}" \
+        HARNESS_CHECK_KNOWN_UNITS="$units" HARNESS_CHECK_KNOWN_EXIT="$KNOWN_EXIT" bash -c "$rcmd") </dev/null 2>&1 || r=$?
+      if [ "$r" -eq "$KNOWN_EXIT" ] && [ -n "$units" ] && [ -n "${F_RERUN[$i]}" ]; then
+        echo "   分類: ${F_NAME[$i]} = 既知の失敗（rerun が、落ちたのは docs/tech-debt.md に載った対象だけと判断した。$((SECONDS - s0))s）"
+        CL_KNOWN="$(join_cl "$CL_KNOWN" "$b")"
+      elif [ "$r" -eq 0 ]; then
         echo "   分類: ${F_NAME[$i]} = 単独で回し直して通った（$((SECONDS - s0))s。${rcmd}）"
         CL_FLAKY="$(join_cl "$CL_FLAKY" "$b")"
       else

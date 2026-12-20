@@ -20,8 +20,12 @@
 #   on を書いた検査があるときだけ効く。この clone だけなら git config harness.pushRequiresCheck true / false）。
 #   rerun "<コマンド>" を付けた検査は、harness check --task / --retry で落ちたときの回し直しにそのコマンドを使う
 #   （2.11.0。既定は同じコマンドをもう一度）。1 回目の出力のファイルのパスが HARNESS_CHECK_FAILED_LOG に入るので、
-#   落ちた spec だけを回し直せる（例: rerun "bash scripts/rerun-failed-e2e.sh"）。docs/tech-debt.md の「既知の失敗」を
-#   含む行に `<表示名>` を書いた検査は、回し直さずに「既知の失敗」と分類される（返済済の行は除く）。
+#   落ちた spec だけを回し直せる（例: rerun "bash scripts/rerun-failed-e2e.sh"）。related で回した検査なら、渡した
+#   ファイルが 1 行 1 つで HARNESS_CHECK_RELATED_FILES に入る（出力から spec を拾えないときに同じ範囲を回し直す。2.13.0）。
+#   docs/tech-debt.md の「既知の失敗」を含む行に `<表示名>` を書いた検査は、回し直さずに「既知の失敗」と分類される
+#   （返済済の行は除く）。1 つの検査に spec が多いときは「既知の失敗: `<表示名>` `<spec>` …」と後ろに対象を挙げる。
+#   対象は HARNESS_CHECK_KNOWN_UNITS（1 行 1 つ）で rerun に渡るので、落ちたのが対象だけなら rerun を
+#   exit "$HARNESS_CHECK_KNOWN_EXIT"（3）で終える。それで「既知の失敗」になる（rerun が無い検査には効かない）。
 #   他の検査と同時に走らせられない検査（同じポート・固定の一時ファイル・同じ DB を使う）は
 #   check serial "<表示名>" "<コマンド>" で登録する。既定は直列。
 #   一時ファイルは固定のパス（/tmp/build.log など）に書かず、mktemp か作業ツリーの下に置く。git worktree で
