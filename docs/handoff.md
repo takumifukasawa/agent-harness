@@ -1,6 +1,6 @@
 # handoff — 現在地
 
-最終更新: 2026-12-21（2.11.0〜2.14.0 を出した。実装役の検査を `harness check --task` 1 つにし、検査を最速・token 最安に見直すスキル `check-tuning` を配り、既知の失敗を spec 単位で書けるようにし、Claude の `git branch -D` / `git reset --hard` を deny から ask に移した。**別の session が 2.14.1 を main に積んだが、まだ push されていない**）
+最終更新: 2026-12-21（2.11.0〜2.14.0 を出した。実装役の検査を `harness check --task` 1 つにし、検査を最速・token 最安に見直すスキル `check-tuning` を配り、既知の失敗を spec 単位で書けるようにし、Claude の `git branch -D` / `git reset --hard` を deny から ask に移した。別の session の 2.14.1 と合わせて push 済み）
 
 ## いま何をしているか（1〜3 行）
 
@@ -10,8 +10,8 @@
 
 | 項目 | 状態 | 出典 |
 |---|---|---|
-| ブランチ | **`main`。origin より 2 commit 先**（`4ac90f9` と merge の `31b3e16` = 2.14.1。別の session の作業。push するかはその session かユーザーが決める） | `git status -sb` |
-| VERSION | 2.14.1（push 済みは 2.14.0、`a4f6fca`） | `VERSION`, `CHANGELOG.md` |
+| ブランチ | `main`。origin と同じ（2026-12-21 に 2.14.1 まで push） | `git status -sb` |
+| VERSION | 2.14.1 | `VERSION`, `CHANGELOG.md` |
 | 検査 | 全件 pass が期待値。リリース前は `--full` | `bash .harness/bin/harness check --full` |
 | `harness doctor` | FAIL 0 が期待値 | `bash .harness/bin/harness doctor` |
 | 導入コピーの drift | なし | `bash .harness/bin/harness status` |
@@ -21,10 +21,9 @@
 
 ## NEXT（依存順。順序制約があれば明記）
 
-1. **2.14.1 の push** 別の session が main に積んだ 2 commit が未 push。その session の作業なので、ユーザーに確かめてから push する（`--full` → `push-gate.sh --stamp` → push）。
-2. **render-riff からの返事を待つ** 2.13.0（spec 単位の既知の失敗、`HARNESS_CHECK_RELATED_FILES`）と 2.14.0（ask）を通知済み。向こうが `harness update` して試した結果、手直しの要望が来たら対応する。
-3. **Codex の ask を見直す条件を見張る** Codex の PreToolUse hook が `permissionDecision: "ask"` に対応したら、`harness/adapters/codex/deny.sh` の `reset --hard` と `branch -D` を ask に揃える（決定 0027 のやり直す条件 a）。
-4. **2026-10-07 時点からの持ち越し（未確認）** 0.10.1 の実機確認（implementer が `CLAUDE_CODE_SUBAGENT_MODEL` で走るか）、統括の既定モデル方針の書き戻し、dogfood で見つかった 2 つの想定外（`DESIGN.md` §11）。その後のリリースで片付いたかは確かめていない。着手前に決定 0011・`DESIGN.md` §11 と照らす。
+1. **render-riff からの返事を待つ** 2.13.0（spec 単位の既知の失敗、`HARNESS_CHECK_RELATED_FILES`）と 2.14.0（ask）を通知済み。向こうが `harness update` して試した結果、手直しの要望が来たら対応する。
+2. **Codex の ask を見直す条件を見張る** Codex の PreToolUse hook が `permissionDecision: "ask"` に対応したら、`harness/adapters/codex/deny.sh` の `reset --hard` と `branch -D` を ask に揃える（決定 0027 のやり直す条件 a）。
+3. **2026-10-07 時点からの持ち越し（未確認）** 0.10.1 の実機確認（implementer が `CLAUDE_CODE_SUBAGENT_MODEL` で走るか）、統括の既定モデル方針の書き戻し、dogfood で見つかった 2 つの想定外（`DESIGN.md` §11）。その後のリリースで片付いたかは確かめていない。着手前に決定 0011・`DESIGN.md` §11 と照らす。
 
 ## 別の PC で再開するとき
 
@@ -74,7 +73,6 @@ git config core.hooksPath .githooks
 
 - **統括（メインセッション）の既定モデルを Opus 5.5 にし、Fable 5.1 を「上げる先」にする方針。** 2026-09-29 のチャットで合意寄りだが、`/model` の切り替えはユーザーの手作業で、まだ実施されたか不明。根拠: Anthropic の Opus 5.5 発表（2026-09-22）の 9 項目ベンチはすべて Opus 5.5 が上、ただし発表自身が「ほとんどの仕事で Fable 5.1 と同水準」「実利用での差はスコアが示すより小さい」と注記。公式モデル一覧のレイテンシ区分は Opus 5.5 = Moderate、Fable 5.1 = Slower。**書き戻し先の候補**: `AGENTS.md` のプロジェクト固有節に「`task-orchestrate` の上位 = fable、下位 = opus / sonnet。統括ごと Fable に上げるのは長い自律実行・分解が難しい曖昧な仕様・Opus 5.5 の xhigh でも足りない時」と 1 行。ハーネス本体の文書は「上位・下位」の相対表現なので変更不要。
 - **`.harness/state/` の `timing-anywhere` 分を捨てるか。** 確定事項は docs に書き戻し済みなので捨ててよい状態（2026-10-07 時点）。
-- **2.14.1（別の session の 2 commit）を push するか。** NEXT の 1。
 
 ## このセッションで触らなかったが確認したもの
 
