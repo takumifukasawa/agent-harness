@@ -4,6 +4,16 @@
      形式は「症状 → 原因 → 対処（再発したらまず X を見る）」。日付は絶対日付。
      プロジェクト非依存のものには [harness候補] を付ける。 -->
 
+## 2026-12-20 Codex の PreToolUse hook が `"ask"` を返すと、確認は出ずにコマンドが走る [harness候補]
+- 症状: hook が `permissionDecision: "ask"` を返したのに、Codex は「PreToolUse hook returned unsupported permissionDecision:ask」と出し、確認なしにそのコマンドを実行した（CLI 0.178.0）。
+- 原因: Codex の PreToolUse hook は `deny` しか受けず、知らない値は hook の失敗として扱って fail-open する。確認が出る場面はあるが、それはモデルが自分で `sandbox_permissions: "require_escalated"` を付けたときかサンドボックスに止められたときで、hook とは関係がない。
+- 対処 / 再発したら: Codex の hook では `deny` だけを返す（決定 0027）。Claude 側を `ask` に変えても、`harness/adapters/codex/deny.sh` は揃えて緩めない。確認が出たかを調べるときは、その確認が hook から来たのか、モデルが頼んだ権限の引き上げなのかを、Codex の session の記録（`~/.codex/sessions/…/rollout-*.jsonl` の `sandbox_permissions`）で見分ける。
+
+## 2026-12-19 main に merge した後に `bash bin/harness update` を回すと、"installed copies in sync" が落ちて push できない
+- 症状: feature ブランチを main に merge した後に `update` を回すと、`.harness/manifest.json` の `source_commit` が書き換わる。`harness status` は MODIFIED を出し、`check --full` の "installed copies in sync" が落ちる。未コミットの manifest で `--full` を回しても、push の関門はその記録を受け付けない。
+- 原因: このリポジトリは source が自分自身の作業ツリーなので、`update` は今の HEAD を固定先として manifest に書く。導入コピーが manifest の固定先と食い違う。
+- 対処 / 再発したら: feature の commit の前に `bash bin/harness update` を回し、manifest も一緒に commit してから merge する。merge 後に `harness status` が MODIFIED を出したら、`update` を回して「chore: 導入コピーの固定を <commit> に揃える」を commit し、そのうえで `--full` → `push-gate.sh --stamp` → push の順に進める。
+
 ## 2026-12-20 Codex の `/hooks` が「No hooks installed」なのは、未信頼ではなく読み込みの失敗のことがある [harness候補]
 - 症状: Codex の `/hooks` → PreToolUse が「No hooks installed for this event.」。プロジェクトを信頼しても hook を信頼する操作が出ない。`harness doctor` は「hook 定義が信頼されていない」の WARN を出していた。
 - 原因: Codex はトップレベルに `description` と `hooks` 以外のキーがある `hooks.json` を丸ごと捨てる（CLI 0.179.0）。配布用の `hooks.json` に説明用の `_harness` を置いていた。未信頼のときと画面の見え方が似ていて、doctor も区別していなかった。
