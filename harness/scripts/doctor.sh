@@ -406,6 +406,27 @@ else
       fi
     fi
   fi
+  # 公開リポジトリへの push の関門（決定 0028）。manifest に pre-push があるとき（この関門を配るバージョン）だけ見る。
+  case "$hooks_path"$'\n'"$mf_entries" in .githooks$'\n'*'.githooks/pre-push'$'\t@pre-push\t'*)
+    pp=".githooks/pre-push"
+    pp_mode="$(git -C "$ROOT" ls-files -s -- "$pp" 2>/dev/null | awk '{print $1; exit}')"
+    if [ ! -f "$ROOT/$pp" ]; then
+      report WARN "push の関門: $pp が無い（公開リポジトリへの push が検査なしで通る）" \
+        "bash .harness/bin/harness install で作り直し、git add --chmod=+x $pp してコミットする"
+    elif { [ -n "$pp_mode" ] && [ "$pp_mode" != 100755 ]; } ||
+      { [ "$(git -C "$ROOT" config --get core.filemode 2>/dev/null || true)" != false ] && [ ! -x "$ROOT/$pp" ]; }; then
+      report FAIL "push の関門: $pp に実行ビットが無い（git は黙って無視するので、公開リポジトリへの push が検査なしで通る）" \
+        "chmod +x $pp && git add --chmod=+x $pp"
+    elif ! grep -qF '.harness/scripts/pre-push.sh' "$ROOT/$pp"; then
+      report WARN "push の関門: $pp が自前のフックで、.harness/scripts/pre-push.sh を呼んでいない（公開リポジトリへの push が検査なしで通る）" \
+        "$pp の先頭（#! の次）に次の 2 行を足し、元の処理には標準入力の代わりに \$refs を渡す: refs=\"\$(cat)\" と printf '%s\\n' \"\$refs\" | bash \"\$(git rev-parse --show-toplevel)/.harness/scripts/pre-push.sh\" \"\$@\" || exit 1"
+    elif [ -z "$pp_mode" ]; then
+      report WARN "push の関門: $pp がコミットされていない（git worktree add で作った作業ツリーからの push が検査なしで通る）" \
+        "git add --chmod=+x $pp && git commit -m 'chore: commit the harness pre-push hook'"
+    else
+      report OK "push の関門（$pp は実行可能で、.harness/scripts/pre-push.sh を呼ぶ）"
+    fi ;;
+  esac
 fi
 
 # ---------------------------------------------------------------- B7. AGENTS.md のマーカーと版
@@ -783,7 +804,7 @@ if [ "$manifest_ok" = 1 ]; then
           managed_conflicts=$((managed_conflicts + 1))
         fi
         case "$f_path" in
-          .githooks/pre-commit) level=FAIL ;;
+          .githooks/pre-commit|.githooks/pre-push) level=FAIL ;;
           *) level=WARN ;;
         esac
         report "$level" "${f_own} の配布先 $f_path が既存の $case_existing と case 違いで衝突している（$(case_collision_reason "$f_path" "$case_existing" "$f_own")）" \

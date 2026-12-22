@@ -174,7 +174,7 @@ ensure_fixture() { # 使い捨てプロジェクトに harness init した雛形
     bash "$REPO/bin/harness" init --source "$REPO" &&
     # 2.0.0 から .githooks/pre-commit は seed（コミットする）。導入先が init の後にコミットした形に寄せて
     # index に載せる（載せないと全シナリオに B6 の「コミットされていない」WARN が混ざる）。
-    git add .githooks/pre-commit
+    git add .githooks/pre-commit .githooks/pre-push
   ) >"$SHARED/fixture-init.log" 2>&1 || { errors+=("setup: フィクスチャ構築（harness init）に失敗した。出力: $(tail -20 "$SHARED/fixture-init.log")"); return 1; }
   # init が 0 で終わっても、雛形が欠けていることがあった（2026-11-25、並列実行のときに AGENTS.md が無かった）。
   # 欠けたフィクスチャで全シナリオが巻き添えで落ちる前に、ここで init の出力ごと報告する。
@@ -1384,6 +1384,27 @@ expect_related_without_full() {
   expect_not_out 'related で関係するテストだけを選ぶ'
 }
 scenario "P2: related の検査だけで、全体を回す on だけの検査が無ければ WARN（足すか RELATED_FULL_CHECK=none で消える）" setup_init expect_related_without_full
+
+# B6p. 公開リポジトリへの push の関門（決定 0028）。無い・実行ビットが無い・自前のフックが関門を呼ばない・コミットしていない
+expect_prepush_states() {
+  local h="$PROJ/.githooks/pre-push" orig
+  orig="$(cat "$h")"
+  run_doctor; expect_out '^OK .*push の関門'
+  git -C "$PROJ" rm -q --cached .githooks/pre-push
+  run_doctor; expect_out '^WARN .*push の関門: \.githooks/pre-push がコミットされていない'
+  printf '#!/bin/sh\necho own\n' >"$h"
+  run_doctor; expect_out '^WARN .*push の関門: .*自前のフック'
+  # 直し方どおり関門を先に呼ぶ形なら、自前の処理が残っていてもよい
+  printf '#!/usr/bin/env bash\nrefs="$(cat)"\nprintf "%%s\\n" "$refs" | bash "$(git rev-parse --show-toplevel)/.harness/scripts/pre-push.sh" "$@" || exit 1\necho own\n' >"$h"
+  git -C "$PROJ" add --chmod=+x .githooks/pre-push
+  run_doctor; expect_out '^OK .*push の関門'
+  git -C "$PROJ" update-index --chmod=-x .githooks/pre-push
+  run_doctor; expect_code 1; expect_out '^FAIL .*push の関門: .*実行ビットが無い'
+  rm -f "$h"
+  run_doctor; expect_out '^WARN .*push の関門: \.githooks/pre-push が無い'
+  printf '%s\n' "$orig" >"$h"
+}
+scenario "B6p: push の関門が動かない状態（未コミット・自前のフック・実行ビット無し・欠落）を言う" setup_init expect_prepush_states
 
 # ================================================================ 集計
 rm -rf "$SHARED" 2>/dev/null

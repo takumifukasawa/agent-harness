@@ -46,3 +46,7 @@ PR #5 の最初の版は、pre-commit と post-checkout を seed にしてコミ
 - **採用**: `check.sh` が `.harness/installed` と manifest の `source_commit` を比べ（`doctor` と同じ比較）、違えば冒頭と要約の最後に 1 行ずつ直し方を出す。`--since` の ref が解決できないエラーにも添える。exit コードは変えない。2026-12-01 にユーザーが合意。
 - **落選**: (1) 食い違いで `check` を落とす・止める（この決定の「背景」と同じ。pull の後や古いブランチへの切り替えの後にも止まり、影響が広い。`check --fast` は pre-commit なので、コミットも止まる）。(2) `check` の中で自動で install して実行し直す（`--fast` は pre-commit から呼ばれるので、コミットのたびに配布物や `.claude/` の設定を書き換えうる。install は source に届く必要がある。同じリポジトリの worktree が並行して走ると競合しうる。post-checkout の自動 install を落とした理由と同じ）。(3) 「古いコピーが知らない引数なら exit 2」（判定するのが古いコピー自身なので、これから足す処理は今あるコピーに入らない）。
 - **影響**: 表示は 2.2.0 以降のコピーにしか入らない。それより古いコピーの worktree は、各 worktree で一度 install する（CHANGELOG 2.2.0）。
+
+## 追補（2026-12-23、2.15.0）: pre-push も同じ形で配る
+
+- **採用**: コミットする入口に `.githooks/pre-push` を加える（[決定 0028](0028-public-push-gate-in-git-pre-push.md)）。数行の入口だけを seed にし、判定は managed の `pre-push.sh` に書く。理由はこの決定と同じ。

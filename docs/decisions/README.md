@@ -31,6 +31,7 @@
 | [0025](0025-check-tuning-skill.md) | 検査を最速・token 最安にする見直しは managed のスキル `check-tuning` で配り、プロジェクトが `checks.sh` と `AGENTS.md` に補強を書く。品質の下限（減らさず移す・`--full` の経路）を手順に入れる。落ちた検査の出力が 200 行を超えたら reporter の案内を出す | 採用 | 2026-12-19 |
 | [0026](0026-known-failure-units.md) | 既知の失敗を「既知の失敗: `<表示名>` `<spec>`」と spec 単位で書けるようにし、切り分けは rerun が終了コード 3 で返す。rerun に related で渡したファイルを `HARNESS_CHECK_RELATED_FILES` で渡す | 採用 | 2026-12-19 |
 | [0027](0027-ask-for-branch-delete-and-reset.md) | Claude の settings 断片で `git branch -D` と `git reset --hard` を deny から ask へ移す（force push と `gh repo delete` は deny のまま）。Codex は PreToolUse hook が ask 非対応（実測）なので deny のまま | 採用 | 2026-12-20 |
+| [0028](0028-public-push-gate-in-git-pre-push.md) | 公開リポジトリへの push は、git の pre-push hook で止める（2.15.0） | 採用 | 2026-12-23 |
 
 配管・ワークフローの個別の決定（配布方式、Windows 対応、再試行の方式 など 11 件）は `../../DESIGN.md` §10 の決定ログにある。新しい決定はここに 1 ファイルずつ足す。
 

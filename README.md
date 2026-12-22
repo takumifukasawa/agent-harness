@@ -21,7 +21,7 @@ curl -fsSL https://raw.githubusercontent.com/takumifukasawa/agent-harness/main/b
   | bash -s -- init --source https://github.com/takumifukasawa/agent-harness.git
 ```
 
-入るもの: `AGENTS.md` の管理ブロック、`CLAUDE.md`（`@AGENTS.md`）、`.agents/skills/`（Codex）と `.claude/skills/`（Claude）、`docs/` の雛形、`.harness/`（manifest、検査ランナー、CLI 自身のコピー）、`.githooks/pre-commit`。既存の `AGENTS.md` / `CLAUDE.md` は壊さず先頭に足すだけ。
+入るもの: `AGENTS.md` の管理ブロック、`CLAUDE.md`（`@AGENTS.md`）、`.agents/skills/`（Codex）と `.claude/skills/`（Claude）、`docs/` の雛形、`.harness/`（manifest、検査ランナー、CLI 自身のコピー）、`.githooks/pre-commit` と `.githooks/pre-push`。既存の `AGENTS.md` / `CLAUDE.md` は壊さず先頭に足すだけ。
 
 **コミットするもの / しないもの（lockfile 方式。1.0.0。[決定 0013](docs/decisions/0013-contain-payload-leaks.md)）**: npm の `package-lock.json` と `node_modules` と同じ関係にしている。
 
@@ -31,11 +31,13 @@ curl -fsSL https://raw.githubusercontent.com/takumifukasawa/agent-harness/main/b
 | `docs/` の雛形、`.harness/checks.sh`（seed。プロジェクトの持ち物） | コミットする |
 | `AGENTS.md`、`CLAUDE.md`、`.claude/settings.json`、`.gitignore` | コミットする |
 | `.githooks/pre-commit`（検査の入口。数行で、`check.sh --fast` に渡すだけ。2.0.0 から） | 実行ビット付きでコミットする。`update` は書き換えない |
+| `.githooks/pre-push`（公開リポジトリへの push の関門の入口。`.harness/scripts/pre-push.sh` に渡すだけ。2.15.0 から） | 同上 |
 | それ以外の配布物（CLI、スクリプト、スキル、役割ファイル、`.codex/hooks.json`） | **コミットしない**。`init` が `.gitignore` の管理ブロックに載せる。clone した先では `harness install` で入れる |
 
 `.githooks/pre-commit` だけコミットするのは、`git worktree add` で作った作業ツリーでも検査を飛ばさないため（[決定 0016](docs/decisions/0016-commit-the-pre-commit-entry.md)）。`core.hooksPath`（`.githooks`）は相対パスで、設定は作業ツリー間で共有されるので、新しい作業ツリーではその作業ツリーの `.githooks` が使われる。そこで検査ランナーがまだ無ければ（install 前）、フックは黙って通さずにコミットを止め、そのまま回せる直し方（`cd <作業ツリー> && bash <main の作業ツリー>/.harness/bin/harness install`）を出す。Claude Code で開いたときは、SessionStart hook が main の作業ツリーから同じ版の配布物を写す（[決定 0019](docs/decisions/0019-bootstrap-worktree-from-main.md)。main に同じ版が入っているときだけ。写せなければ画面に直し方を出す）。
 
 - clone した直後は `core.hooksPath` がまだ設定されていない（ローカルの設定なので clone では来ない）。最初に `harness install` を回す。
+- **公開リポジトリへの push には条件がある**（2.15.0。[決定 0028](docs/decisions/0028-public-push-gate-in-git-pre-push.md)）。push 先が公開か、公開かどうかを確認できないとき、秘密情報・登録済みの語が見つかるか、未登録の固有名詞の候補を確認した記録が無ければ、`.githooks/pre-push` が止めて直し方を出す。leak-audit スキル、Python 3.8 以上、gitleaks が要る。ターミナルからの push にも効くが、`--no-verify` では迂回できる（うっかりを防ぐもので、境界ではない）。
 - 2.0.0 より前のコミット（フックがコミットされていない）を checkout した作業ツリーでは、相変わらずフックが無く検査は飛ぶ。古い分岐点から作業ツリーを作るときは、先に main を取り込む。
 
 配った物に何か混入していても、導入先の履歴に残るのは manifest のコミットハッシュだけで、次の `install` / `update` で消える。

@@ -447,6 +447,8 @@ plan() {
   # で作った作業ツリーでは、その作業ツリーの .githooks が使われる。gitignore していると新しい作業ツリーにはフックが
   # 無く、検査が黙って飛んでいた（2.0.0。決定 0016）。中身は数行の入口だけで、検査は managed の check.sh 側。
   echo -e "@pre-commit\t.githooks/pre-commit\tseed"
+  # pre-push（公開リポジトリへの push の関門。決定 0028）も同じ形。判定は managed の pre-push.sh 側。
+  echo -e "@pre-push\t.githooks/pre-push\tseed"
 }
 
 # ペイロード側の内容をファイルに書き出す（src の種類ごとの生成を含む）
@@ -479,6 +481,25 @@ fi
 exit 1
 EOF
       ;;
+    @pre-push)
+      # @pre-commit と同じく入口だけ。判定は harness/scripts/pre-push.sh（managed）に書く（決定 0028）。
+      cat >"$tmp" <<'EOF'
+#!/usr/bin/env bash
+# agent-harness の pre-push の入口（コミットする。harness update は書き換えない）。
+# 公開リポジトリへの push の関門（.harness/scripts/pre-push.sh）に渡すだけ。関門はコミットしない配布物なので、
+# git worktree add で作った作業ツリーには harness install するまで無い。そのときは黙って通さずに止める。
+root="$(git rev-parse --show-toplevel)" || exit 1
+[ -f "$root/.harness/scripts/pre-push.sh" ] && exec bash "$root/.harness/scripts/pre-push.sh" "$@"
+main="$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
+echo "agent-harness: この作業ツリーには push の関門（.harness/scripts/pre-push.sh）が無いので、push を止めた。" >&2
+if [ -n "$main" ] && [ "$main" != "$root" ] && [ -f "$main/.harness/bin/harness" ]; then
+  echo "  直し方: cd \"$root\" && bash \"$main/.harness/bin/harness\" install" >&2
+else
+  echo "  直し方: harness install を回す（clone した直後と同じ。手順は agent-harness の README の「導入」）" >&2
+fi
+exit 1
+EOF
+      ;;
     *) cp "$PAYLOAD/$src" "$tmp" ;;
   esac
 }
@@ -488,14 +509,16 @@ EOF
 # index の mode を 100755 にしておく。未追跡なら add も兼ねる（中身は作業ツリーのまま）。filemode=false の git は
 # 以後の git add でも index の mode を保つので、利用者がそのままコミットしても実行ビットが残る（2.7.1）
 ensure_hook_exec_bit() {
-  local f=".githooks/pre-commit" m
-  [ -f "$ROOT/$f" ] || return 0
+  local f m
   [ "$(git -C "$ROOT" config --bool core.filemode 2>/dev/null)" = false ] || return 0
-  m="$(git -C "$ROOT" ls-files -s -- "$f" 2>/dev/null | cut -c1-6)"
-  [ "$m" = 100755 ] && return 0
-  if git -C "$ROOT" update-index --add --chmod=+x -- "$f" 2>/dev/null; then
-    info "$f を実行ビット付き（100755）で index に載せた（core.filemode=false の環境。clone した先でフックが動くように）"
-  fi
+  for f in .githooks/pre-commit .githooks/pre-push; do
+    [ -f "$ROOT/$f" ] || continue
+    m="$(git -C "$ROOT" ls-files -s -- "$f" 2>/dev/null | cut -c1-6)"
+    [ "$m" = 100755 ] && continue
+    if git -C "$ROOT" update-index --add --chmod=+x -- "$f" 2>/dev/null; then
+      info "$f を実行ビット付き（100755）で index に載せた（core.filemode=false の環境。clone した先でフックが動くように）"
+    fi
+  done
   return 0
 }
 
@@ -585,7 +608,9 @@ ensure_gitignore() {
   local gi="$ROOT/.gitignore" line tmp p
   # 末尾に改行が無いと、足す行が最後の行とつながる（"dist/.harness/state/" のように）
   [ -f "$gi" ] && [ -n "$(tail -c1 "$gi")" ] && echo >>"$gi"
-  for line in ".harness/state/" ".harness/backup/" ".harness/conflicts/" "$SOURCE_LOCAL_REL" "$INSTALLED_REL"; do
+  # .public-check.*: 公開しない名前の一覧と、確認済みの候補（leak-audit。決定 0028）。一覧そのものが漏らしたくない情報
+  for line in ".harness/state/" ".harness/backup/" ".harness/conflicts/" "$SOURCE_LOCAL_REL" "$INSTALLED_REL" \
+    ".public-check.local" ".public-check.known"; do
     grep -qxF "$line" "$gi" 2>/dev/null || echo "$line" >>"$gi"
   done
   [ "${#IGNORE_LIST[@]}" -gt 0 ] || return 0
@@ -732,7 +757,12 @@ apply_plan() { # agents mode(init|update)
         [ "$(old_manifest_field "$dest" 3)" = "managed" ]; then
         n_keep=$((n_keep + 1))
         info "  keep  $dest (手を入れてあるので残した。2.0.0 から seed＝コミットする。中身を確かめてからコミットする)"
-      elif [ -f "$abs" ]; then n_keep=$((n_keep + 1)); else
+      elif [ -f "$abs" ]; then
+        n_keep=$((n_keep + 1))
+        if [ "$dest" = ".githooks/pre-push" ] && ! grep -qF '.harness/scripts/pre-push.sh' "$abs"; then
+          info "  keep  $dest (自前のフックを残した。公開リポジトリへの push の関門が動いていない。つなぎ方は harness doctor が出す)"
+        fi
+      else
         mkdir -p "$(dirname "$abs")"; cp "$tmp" "$abs"; n_seed=$((n_seed + 1)); info "  seed  $dest"
       fi
       if [ -n "$seed_existing" ]; then
@@ -823,7 +853,7 @@ apply_plan() { # agents mode(init|update)
   rm -f "$OLD_ENTRIES_FILE"; OLD_ENTRIES_FILE=""
   hash_server_stop
 
-  chmod +x "$ROOT/.harness/bin/harness" "$ROOT/.githooks/pre-commit" "$ROOT/.harness/scripts/"*.sh 2>/dev/null || true
+  chmod +x "$ROOT/.harness/bin/harness" "$ROOT/.githooks/pre-commit" "$ROOT/.githooks/pre-push" "$ROOT/.harness/scripts/"*.sh 2>/dev/null || true
   ensure_hook_exec_bit
   ensure_gitignore
   ensure_gitattributes
@@ -950,7 +980,7 @@ cmd_init() {
   fi
   merge_claude_settings "$agents"
   echo
-  info "コミットするのは manifest・seed（docs/、.harness/checks.sh、.githooks/pre-commit）・AGENTS.md・CLAUDE.md・.claude/settings.json・.gitignore。"
+  info "コミットするのは manifest・seed（docs/、.harness/checks.sh、.githooks/ の pre-commit と pre-push）・AGENTS.md・CLAUDE.md・.claude/settings.json・.gitignore。"
   info "     それ以外の配布物は .gitignore 済み。clone した先では harness install で入れる（lockfile 方式）。"
   info "次: docs/spec/ に何を作るかを書き、.harness/checks.sh に検査を登録する。セッション開始は session-catchup。"
   info "     導入直後の環境確認は harness doctor。"
