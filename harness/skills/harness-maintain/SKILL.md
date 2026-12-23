@@ -1,6 +1,6 @@
 ---
 name: harness-maintain
-description: agent-harness を導入したプロジェクトで、ハーネス自身を扱うときの手順。ハーネスの更新（harness update）、ハーネス管理ファイルを直したときの上流への戻し方（harness diff / upstream）、docs/learnings.md からプロジェクト非依存の学びを共通ルール・スキル・検査へ昇格させる判断、docs の腐敗掃除（harness gc）。発火例 - "ハーネスを更新して", "このルールを全プロジェクトに反映したい", "learnings をハーネスに昇格", "harness gc して", "ハーネスの drift を直して"。
+description: agent-harness を導入したプロジェクトで、ハーネス自身を育てるときの手順。更新で出た衝突（.harness/conflicts/）の解決、ハーネス管理ファイルを直したときの上流への戻し方（harness diff / upstream）、docs/learnings.md からプロジェクト非依存の学びを共通ルール・スキル・検査へ昇格させる判断、docs の腐敗掃除（harness gc）。発火例 - "このルールを全プロジェクトに反映したい", "learnings をハーネスに昇格", "harness gc して", "ハーネスの drift を直して"。更新だけなら harness スキルを使う。
 ---
 
 # harness-maintain — ハーネスを育てる
@@ -10,7 +10,7 @@ description: agent-harness を導入したプロジェクトで、ハーネス�
 ## A. ハーネスの更新を取り込む
 
 1. `harness status` で現在の版・drift を確認。
-2. `harness update`。CHANGELOG の「プロジェクト側で必要な作業」を読み、指示に従う。
+2. `harness` スキルの `update` の行に従って更新する（source が手元の clone なら、先にその clone を最新にする）。CHANGELOG の「プロジェクト側で必要な作業」を読み、指示に従う。
 3. `.harness/conflicts/*.new` が出たら、差分を見て「新版を採る / 自分の改変を残す（→ C で上流へ）」を決める。
 4. `harness check` を回して壊れていないことを確認。
 

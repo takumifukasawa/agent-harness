@@ -3,6 +3,17 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.14.2] - 2026-12-23
+
+- 修正（スキル・共通ルール）: **導入先に配られない文書への参照を外した。** `task-orchestrate` / `harness` / `check-tuning` が「決定 0018」や `docs/spec/task-test-scope.md` などこのリポジトリにしか無いものを指しており、導入先に自分の決定 0018 があると無関係な決定を読んでいた。過去の出来事の記録も外し、規則と理由だけにした。
+- 変更: `progress.json` を読み直すのを「毎ターン」から「セッションの開始時・再開時（context の要約後も含む）」にした（`task-orchestrate`、役割文 `orchestrator.md`）。
+- 変更: 共通ルールの `session-catchup` を「作業を始めるとき（質問に答えるだけなら不要）」に絞った。
+- 修正（役割文 `orchestrator.md`）: 統括の完了判定を `task-orchestrate` §2.3 に合わせた。「`harness check` を自分で 1 回叩く」が残り、実装役と同じ検査を丸ごと回し直さない、という今の手順と食い違っていた。
+- 修正（`harness-maintain`）: 更新の手順を `harness` スキルの `update` に一本化した。source が手元の clone のとき、先に最新にする手順が抜けていて、古いまま「更新した」ことになりえた。「ハーネスを更新して」で発火するのは `harness` スキルだけになる。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。コミットに出るのは `.harness/manifest.json` と `AGENTS.md`。
+  2. task-orchestrate を使うなら、`docs/roles/orchestrator.md` に今回の変更を写す（seed なので update では変わらない。責務の 2 つ目と 4 つ目の項目、「反復フェーズの 1 セッション」の手順 3）。
+
 ## [2.14.1] - 2026-12-20
 
 - 修正: **Codex がプロジェクトの `.codex/hooks.json` を読めず、標準 deny の hook が 1 つも登録されていなかった。** 配布用 `harness/adapters/codex/hooks.json` のトップレベルの説明キー `_harness` を `description` に変えた（値と hook の中身は同じ）。Codex CLI 0.179.0 はトップレベルに `description` と `hooks` 以外のキーがあるとファイル全体を捨てる（app-server の `hooks/list` が 「unknown field `_harness`, expected `description` or `hooks`」を warnings に出す。実機）。このため `/hooks` の PreToolUse は「No hooks installed for this event.」になり、信頼する操作もできなかった。Codex 向けにハーネスが置く設定はほかに `harness self-install` が書く個人の `hooks.json` があるが、こちらは `_harness` を持たない。Claude の `settings.fragment.json` の `_harness` は `.claude/settings.json` へマージされないので影響しない。

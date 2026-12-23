@@ -1,5 +1,5 @@
 {
-  "_doc": "orchestrator が毎ターン読み直す作業メモ。gitignore（ブランチ名など個人ローカルの値を含む。別の人が続ける時は捨ててゼロから起動し、実装済み範囲は git 履歴から拾い直す）。確定したことは spec / 規律 / コードのコメントに書き戻し、ここには未確定だけ残す。",
+  "_doc": "orchestrator がセッションの開始時・再開時に読み直す作業メモ。gitignore（ブランチ名など個人ローカルの値を含む。別の人が続ける時は捨ててゼロから起動し、実装済み範囲は git 履歴から拾い直す）。確定したことは spec / 規律 / コードのコメントに書き戻し、ここには未確定だけ残す。",
   "plan": "docs/plans/active/<slug>.md",
   "phase": "prepare | iterate | review | done",
   "updated_at": "YYYY-MM-DD",

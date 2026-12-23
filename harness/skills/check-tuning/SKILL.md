@@ -5,7 +5,7 @@ description: ハーネス導入済みプロジェクトで、検査とテスト�
 
 # check-tuning — 検査を最速・token 最安にする（品質の下限は保つ）
 
-ハーネスは土台（`harness check` の `fast` / `on` / `related` / `rerun` / `--task`）だけを配る。どのテストをどの層で、どのコマンドと reporter で回すかは、プロジェクトごとに決めて `.harness/checks.sh` と `AGENTS.md` に書く。このスキルはその手順。決定 0025。
+ハーネスは土台（`harness check` の `fast` / `on` / `related` / `rerun` / `--task`）だけを配る。どのテストをどの層で、どのコマンドと reporter で回すかは、プロジェクトごとに決めて `.harness/checks.sh` と `AGENTS.md` に書く。このスキルはその手順。
 CLI は `bash .harness/bin/harness <cmd>`（以下 `harness`）。
 
 ## コストの形（何を削ると効くか）
