@@ -3,6 +3,22 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.15.0] - 2026-12-23
+
+- 追加: **公開リポジトリへの push を git の pre-push hook で止める関門**（[決定 0028](docs/decisions/0028-public-push-gate-in-git-pre-push.md)）。`.githooks/pre-push`（コミットする数行の入口）が `.harness/scripts/pre-push.sh` に渡す。git が呼ぶので、ターミナルや Claude Code の `!` からの push でも動く。push 先が公開か、公開かどうかを確認できないとき、次のどちらかで止め、直し方を出す。
+  - push する範囲（内容・コミットメッセージ・ファイル名・ref 名・注釈付きタグの文）に、秘密情報か登録済みの語（`.public-check.local`）がある。leak-audit・Python 3.8 以上・gitleaks のどれかが無いときも止める。
+  - 未登録の固有名詞の候補を人が確認した記録が、push する先端に無い。候補は leak-audit の `find_candidates.py --history` で出し、記録は `bash .harness/scripts/pre-push.sh --reviewed` で付ける。
+  - 非公開のリポジトリとローカルのパスへの push は止めない。`--no-verify` で迂回できるので、うっかりを防ぐもので境界ではない。
+- 変更（共通ルール）: 関門が止めた push を `--no-verify` で通したり、`!` やターミナルで打つよう利用者に案内したりしない。Claude Code の push の関門（`push-gate.sh`）のエラー文からも `! git push` の案内を外した（決定 0014 の追補）。
+- 追加: `.gitignore` に `.public-check.local` と `.public-check.known` を足す（公開しない名前の一覧をコミットしないため）。
+- 追加: `harness doctor` が、pre-push の関門が動かない状態（無い・実行ビットが無い・自前のフックが関門を呼んでいない・コミットされていない）を言う。
+- 回帰: `tests/pre-push.sh`、`tests/doctor.sh` B6p、`tests/lockfile.sh` L23。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。コミットに出るのは `.harness/manifest.json`、`AGENTS.md`、`.gitignore`、`.githooks/pre-push`（新規。`git add --chmod=+x .githooks/pre-push` で実行ビットを付ける）。
+  2. 自前の `.githooks/pre-push` があるなら上書きされず、関門は動かない。`harness doctor` が出す 2 行を先頭に足す。leak-audit の `hook.py pre-push` を呼ぶだけのフックなら、消してから `harness install` で入口を作り直す。
+  3. 公開リポジトリへ push する PC には、leak-audit スキル（agent-skills の `install.sh`）、Python 3.8 以上、gitleaks を入れる。最初の push の前に候補を 1 回確認し、記録を付ける。
+  4. 既に公開しているリポジトリは、leak-audit で全履歴を検査する（この関門が見るのは、これから push する範囲だけ）。
+
 ## [2.14.2] - 2026-12-23
 
 - 修正（スキル・共通ルール）: **導入先に配られない文書への参照を外した。** `task-orchestrate` / `harness` / `check-tuning` が「決定 0018」や `docs/spec/task-test-scope.md` などこのリポジトリにしか無いものを指しており、導入先に自分の決定 0018 があると無関係な決定を読んでいた。過去の出来事の記録も外し、規則と理由だけにした。

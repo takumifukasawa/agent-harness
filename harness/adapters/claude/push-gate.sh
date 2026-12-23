@@ -13,7 +13,7 @@
 # --all / --mirror / --tags、push.default=matching、remote.*.push、glob や解決できない refspec のときは手元の全部を見る。
 # 先端が 1 つでも変われば（コミットを足した、書き換えた）印は効かなくなり、もう一度レビューが要る。
 #
-# 止めるもの（判定できない形は止める側に倒す。止めても人は `! git push` で通せる）:
+# 止めるもの（判定できない形は止める側に倒す）:
 #   - 印の無い先端を push する push（--stamp と同じコマンドの push は、印が間に合わないので止まる）
 #   - push する範囲のコミットメッセージ・追加行に claude.ai のリンク（セッション・artifact など）がある push
 #     （--stamp もこのときは印を付けない。1.5.0）
@@ -25,6 +25,8 @@
 # 通すもの: push していないコミットが無い push、すべてが --dry-run の push。
 # push 先のリポジトリは cd / pushd / git -C を追って決める。ヒアドキュメントの中身はコマンドとして見ない。
 #
+# この hook はエージェントの push だけを見る。ターミナルや `!` からの push も見るのは git の pre-push
+# （harness/scripts/pre-push.sh。公開リポジトリだけ。決定 0028）。止めた push を `!` で打つよう利用者に案内しない。
 # 印はエージェントでも書ける。これは「レビュー前にうっかり push する」ことを止める関門で、
 # 悪意のあるエージェントを止める境界ではない（Claude Code の docs も deny / ask を境界ではないと書く）。
 # permissions.ask の Bash(git push *) は、2026-10-16 の実機（auto モード）で確認が出なかったので使わない。
@@ -372,7 +374,7 @@ gate_repo() { # <リポジトリのディレクトリ> <push される ref（空
   case "$cmd" in
     *--stamp*) deny "agent-harness: push-gate: --stamp と push が同じコマンドに入っている。hook はコマンドの実行前に走るので、同じコマンドの中で付ける印は間に合わない（印の無い先端:${missing}）。先に bash .harness/scripts/push-gate.sh --stamp だけを実行し、そのあと push を別のコマンドで実行する。" ;;
   esac
-  deny "agent-harness: push-gate: push する範囲がまだレビューされていない（印の無い先端:${missing}）。git log ${scope}--not --remotes の範囲をセキュリティの観点でレビューし、問題なければ bash .harness/scripts/push-gate.sh --stamp で印を付けてから、push を別のコマンドで実行する（同じコマンドの中の印は間に合わない）。問題があれば直し、push していないコミットを書き換えてから（上流に乗ったものは書き換えない）レビューし直す。人が中身を確かめたうえなら ! git push で通せる。"
+  deny "agent-harness: push-gate: push する範囲がまだレビューされていない（印の無い先端:${missing}）。git log ${scope}--not --remotes の範囲をセキュリティの観点でレビューし、問題なければ bash .harness/scripts/push-gate.sh --stamp で印を付けてから、push を別のコマンドで実行する（同じコマンドの中の印は間に合わない）。問題があれば直し、push していないコミットを書き換えてから（上流に乗ったものは書き換えない）レビューし直す。"
 }
 seen=""
 while IFS= read -r t; do

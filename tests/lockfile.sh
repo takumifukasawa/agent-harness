@@ -5,7 +5,7 @@
 # 終了コード: 全シナリオ pass で 0、1 つでも落ちれば 1。
 #
 # 守る不変条件:
-#   - 導入先がコミットするのは manifest・seed（2.0.0 から .githooks/pre-commit を含む）・AGENTS.md・CLAUDE.md・
+#   - 導入先がコミットするのは manifest・seed（.githooks/ の pre-commit と pre-push を含む）・AGENTS.md・CLAUDE.md・
 #     .claude/settings.json・.gitignore だけ。
 #     それ以外の配布物は .gitignore の管理ブロックに載る
 #   - manifest は source_commit（配った source のコミット）を持つ
@@ -72,7 +72,7 @@ clone_base() { # <dir>  BASE を clone する（コミットされた物だけ�
 L1() {
   local tracked bad
   tracked="$(git -C "$BASE" ls-files)"
-  bad="$(printf '%s\n' "$tracked" | grep -vE '^(\.harness/manifest\.json|\.harness/checks\.sh|\.githooks/pre-commit|AGENTS\.md|CLAUDE\.md|\.claude/settings\.json|\.gitignore|\.gitattributes|docs/.*)$' || true)"
+  bad="$(printf '%s\n' "$tracked" | grep -vE '^(\.harness/manifest\.json|\.harness/checks\.sh|\.githooks/pre-(commit|push)|AGENTS\.md|CLAUDE\.md|\.claude/settings\.json|\.gitignore|\.gitattributes|docs/.*)$' || true)"
   [ -z "$bad" ] || errors+=("コミットされてはいけない物が入った: $(printf '%s ' $bad)")
   for p in .harness/bin/harness .harness/scripts/check.sh .agents/skills/harness/SKILL.md .claude/agents/implementer.md .codex/hooks.json; do
     [ -f "$BASE/$p" ] || { errors+=("init が $p を配っていない"); continue; }
@@ -82,6 +82,11 @@ L1() {
   [ "$(git -C "$BASE" ls-files -s -- .githooks/pre-commit | awk '{print $1}')" = 100755 ] ||
     errors+=(".githooks/pre-commit が実行ビット付きでコミットされていない")
   git -C "$BASE" check-ignore -q .githooks/pre-commit && errors+=(".githooks/pre-commit が ignore されている")
+  # 公開リポジトリへの push の関門（決定 0028）
+  [ "$(git -C "$BASE" ls-files -s -- .githooks/pre-push | awk '{print $1}')" = 100755 ] ||
+    errors+=(".githooks/pre-push が実行ビット付きでコミットされていない")
+  git -C "$BASE" check-ignore -q .harness/scripts/pre-push.sh || errors+=("pre-push.sh が .gitignore に入っていない")
+  git -C "$BASE" check-ignore -q .public-check.local || errors+=("公開しない名前の一覧（.public-check.local）が ignore されていない")
   git -C "$BASE" check-ignore -q CLAUDE.md && errors+=("CLAUDE.md が ignore されている（プロジェクトの内容が消える）")
   grep -q "\"source_commit\": \"$V1\"" "$BASE/.harness/manifest.json" || errors+=("manifest に source_commit=$V1 が無い")
   [ "$(cat "$BASE/.harness/installed" 2>/dev/null)" = "$V1" ] || errors+=(".harness/installed が $V1 ではない")
@@ -638,6 +643,25 @@ L22() {
   done
 }
 L22; ok_or_fail "L22: 2.14.0 の _harness 入り .codex/hooks.json は update で直り、手で直していた導入先も modified=0 に戻る"
+
+# ---------------------------------------------------------------- L23: 既存の導入先への pre-push（決定 0028）
+# pre-push を配る前のバージョンの導入先を模す: ファイルも manifest の行も無い。update で入り、自前のフックは残す。
+L23() {
+  local C="$WORK/l23" D="$WORK/l23-own" p
+  for p in "$C" "$D"; do
+    clone_base "$p"
+    g -C "$p" rm -q .githooks/pre-push
+    grep -v '"path":".githooks/pre-push"' "$p/.harness/manifest.json" >"$p/m.tmp" && cat "$p/m.tmp" >"$p/.harness/manifest.json" && rm "$p/m.tmp"
+  done
+  mkdir -p "$D/.githooks"; printf '#!/bin/sh\necho own\n' >"$D/.githooks/pre-push"
+  OUT="$(cd "$C" && HARNESS_SOURCE="$SRC" bash "$SRC/bin/harness" update 2>&1)" || errors+=("update に失敗した")
+  [ -x "$C/.githooks/pre-push" ] || errors+=("update が実行できる pre-push を入れていない")
+  git -C "$C" check-ignore -q .githooks/pre-push && errors+=("pre-push が ignore されている")
+  OUT="$(cd "$D" && HARNESS_SOURCE="$SRC" bash "$SRC/bin/harness" update 2>&1)" || errors+=("own: update に失敗した")
+  grep -q '^echo own$' "$D/.githooks/pre-push" || errors+=("own: 自前の pre-push を上書きした")
+  printf '%s\n' "$OUT" | grep -q 'keep  \.githooks/pre-push' || errors+=("own: 関門が動いていないことを言わない")
+}
+L23; ok_or_fail "L23: 既存の導入先には update で pre-push が入り、自前の pre-push は残して関門が動いていないと言う"
 
 echo
 echo "tests/lockfile.sh: pass=$passed fail=$failed"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/githooks.sh — このリポジトリ自身の .githooks/pre-commit が「実際に走る形」で
+# tests/githooks.sh — このリポジトリ自身の .githooks/pre-commit と pre-push が「実際に走る形」で
 # コミットされていることを機械で確かめる（このリポジトリ専用。ペイロードではない）。
 #
 # 使い方:  bash tests/githooks.sh
@@ -20,19 +20,20 @@ set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO" || exit 2
 
-HOOK=".githooks/pre-commit"
 fail=0
+for HOOK in .githooks/pre-commit .githooks/pre-push; do
+case "$HOOK" in *pre-commit) CALLS="check.sh" ;; *) CALLS="pre-push.sh" ;; esac   # フックが渡す先
 
 if [ ! -f "$HOOK" ]; then
   echo "tests/githooks.sh: ${HOOK} が無い。bash bin/harness update で入る。"
   exit 1
 fi
 
-# 2.0.0（決定 0016）から .githooks/pre-commit はコミットする（git worktree add で作った作業ツリーにもフックを
+# 2.0.0（決定 0016）から .githooks/ の入口はコミットする（git worktree add で作った作業ツリーにもフックを
 # 届けるため）。追跡されていなければ、作業ツリーでのコミットが検査なしで通る。
 mode="$(git ls-files -s -- "$HOOK" 2>/dev/null | awk '{print $1; exit}')"
 if [ -z "$mode" ]; then
-  echo "tests/githooks.sh: ${HOOK} が git に追跡されていない（2.0.0 からコミットする。決定 0016）。"
+  echo "tests/githooks.sh: ${HOOK} が git に追跡されていない（コミットするファイル。決定 0016、0028）。"
   echo "  直し方: bash bin/harness update（.gitignore の管理ブロックから外れる）の後、git add ${HOOK} してコミットする"
   fail=1
 elif [ "$mode" != "100755" ]; then
@@ -50,11 +51,12 @@ if [ "$filemode" != "false" ] && [ ! -x "$HOOK" ]; then
   fail=1
 fi
 
-# フックが「速い検査を回す」中身であること。実行ビットだけ立っていて中身が空では意味が無い。
-if ! grep -q 'check\.sh' "$HOOK"; then
-  echo "tests/githooks.sh: ${HOOK} が check.sh を呼んでいない。bash bin/harness update で正本の内容に戻す。"
+# フックが検査に渡す中身であること。実行ビットだけ立っていて中身が空では意味が無い。
+if ! grep -qF ".harness/scripts/${CALLS}" "$HOOK"; then
+  echo "tests/githooks.sh: ${HOOK} が ${CALLS} を呼んでいない。bash bin/harness update で正本の内容に戻す。"
   fail=1
 fi
 
+done
 [ "$fail" = 0 ] || exit 1
-echo "tests/githooks.sh: pass（index mode=${mode}, 中身は check.sh --fast を呼ぶ）"
+echo "tests/githooks.sh: pass（pre-commit と pre-push は実行ビット付きでコミットされ、それぞれ check.sh と pre-push.sh を呼ぶ）"
