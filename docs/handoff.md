@@ -1,21 +1,23 @@
 # handoff — 現在地
 
-最終更新: 2026-12-21（2.11.0〜2.14.0 を出した。実装役の検査を `harness check --task` 1 つにし、検査を最速・token 最安に見直すスキル `check-tuning` を配り、既知の失敗を spec 単位で書けるようにし、Claude の `git branch -D` / `git reset --hard` を deny から ask に移した。別の session の 2.14.1 と合わせて push 済み）
+最終更新: 2026-12-23（2.14.2 と 2.15.0 を出した。prompt-audit の指摘を反映し、公開リポジトリへの push を git の pre-push hook で止める関門を足した）
 
 ## いま何をしているか（1〜3 行）
 
 導入先（render-riff）の session からの要望を受けて、実装役の token を減らす変更を続けて出した（決定 0024〜0027）。各リリースの後に render-riff の session（`timeline-extrapolation-default-decision`）へ通知している。2.14.0 では issue #27 を閉じた。**決定 0027 の Codex 側は実測で deny のままにした**（hook の `ask` は非対応で素通りする。`harness/adapters/codex/README.md`）。
 
+2026-12-23 に 2 つ出した。2.14.2 は、スキルと役割文に残っていた導入先に無い文書への参照と、手順どうしの食い違いを直した。2.15.0 は、push 先が公開リポジトリか確認できないときに、秘密情報・登録済みの語・未確認の固有名詞の候補があれば push を止める（決定 0028）。
+
 ## 状態
 
 | 項目 | 状態 | 出典 |
 |---|---|---|
-| ブランチ | `main`。origin と同じ（2026-12-21 に 2.14.1 まで push） | `git status -sb` |
-| VERSION | 2.14.1 | `VERSION`, `CHANGELOG.md` |
+| ブランチ | `main`。2026-12-23 に 2.15.0 まで push（origin との差は出典のコマンドで確かめる） | `git status -sb` |
+| VERSION | 2.15.0 | `VERSION`, `CHANGELOG.md` |
 | 検査 | 全件 pass が期待値。リリース前は `--full` | `bash .harness/bin/harness check --full` |
 | `harness doctor` | FAIL 0 が期待値 | `bash .harness/bin/harness doctor` |
 | 導入コピーの drift | なし | `bash .harness/bin/harness status` |
-| 決定 | 0001〜**0027** | `docs/decisions/README.md` |
+| 決定 | 0001〜**0028** | `docs/decisions/README.md` |
 | 計画 | `docs/plans/active/` に 5 件（auto-update / check-speed-2 / payload-containment / push-review-project-criteria / task-test-scope）。このセッションでは触っていない | `ls docs/plans/active/` |
 | 技術負債 | 未着手は表の「未着手」の行 | `docs/tech-debt.md` |
 
@@ -24,6 +26,7 @@
 1. **render-riff からの返事を待つ** 2.13.0（spec 単位の既知の失敗、`HARNESS_CHECK_RELATED_FILES`）と 2.14.0（ask）を通知済み。向こうが `harness update` して試した結果、手直しの要望が来たら対応する。
 2. **Codex の ask を見直す条件を見張る** Codex の PreToolUse hook が `permissionDecision: "ask"` に対応したら、`harness/adapters/codex/deny.sh` の `reset --hard` と `branch -D` を ask に揃える（決定 0027 のやり直す条件 a）。
 3. **2026-10-07 時点からの持ち越し（未確認）** 0.10.1 の実機確認（implementer が `CLAUDE_CODE_SUBAGENT_MODEL` で走るか）、統括の既定モデル方針の書き戻し、dogfood で見つかった 2 つの想定外（`DESIGN.md` §11）。その後のリリースで片付いたかは確かめていない。着手前に決定 0011・`DESIGN.md` §11 と照らす。
+4. **2.15.0 を導入先で確かめる** `docs/roles/orchestrator.md` は seed なので、task-orchestrate を使う導入先には 2.14.2 の変更を手で写す。自前の `.githooks/pre-push` がある導入先では関門が動かないので、`harness doctor` の案内に従う。
 
 ## 別の PC で再開するとき
 
@@ -77,5 +80,5 @@ git config core.hooksPath .githooks
 ## このセッションで触らなかったが確認したもの
 
 - **`docs/plans/active/` の 5 件**: 中身は見ていない。このセッションの変更（2.11.0〜2.14.0）はどの計画にも属さない単発の要望対応。
-- **`harness/AGENTS.core.md`**: 60 行で上限ちょうど。2.11.0〜2.14.0 では足していない。次にルールを足すときは既存の行を削る。
+- **`harness/AGENTS.core.md`**: 60 行で上限ちょうど。2.15.0 まで行数は増やしていない。次にルールを足すときは既存の行を削る。
 - **`docs/tech-debt.md`**: 負債の増減なし（2.13.0 で既知の失敗の書式のコメントだけ雛形 `harness/docs-template/tech-debt.md` に足した）。
