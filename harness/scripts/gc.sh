@@ -10,7 +10,7 @@
 #   1. docs/handoff.md の「最終更新:」が無い / 雛形のまま / N 日より古い。
 #      加えて、最後に handoff.md を触ったコミットより後に docs 以外を触ったコミットが N 件
 #      あれば別途報告する（同じ日に何コミットしても日数だけでは古いと判定できないため。
-#      spec: docs/spec/writeback-sensors.md 節 A）
+#      spec: docs/spec/writeback-sensors.md 節 A）。日数とコミット数は既定ブランチの上でだけ見る
 #   2. docs/README.md（索引）にリンクされた doc が存在しない
 #   3. docs/ 直下の .md が索引に無い
 #   4. docs/**/*.md の相対リンク切れ
@@ -28,7 +28,8 @@
 #  12. docs/plans/active/ の計画を最後に更新したコミットより後で、docs/handoff.md が
 #      更新されていない（統括が計画を進めたのに handoff の書き戻しを忘れている。
 #      spec: docs/spec/handoff-writeback.md）。日数やコミット数の閾値は使わない
-#      （同じ日・1 コミットの漏れでも、git のコミット祖先関係だけで捕まえる）
+#      （同じ日・1 コミットの漏れでも、git のコミット祖先関係だけで捕まえる）。既定ブランチの上でだけ見る
+#      （機能ブランチでは進捗を計画に書き、handoff は既定ブランチを取り込むときに直す）
 #  13. docs/spec/*.md が spec の索引（docs/spec/README.md の表）に無い（決定 0010 参照。
 #      2026-09-28、「新しく作った案内を索引に書き戻し忘れる」を 2 回踏んだので 1 項目だけ
 #      再開した）。docs/spec/README.md 自身は対象外。docs/spec/README.md が無い、または
@@ -92,6 +93,27 @@ days_since() { # YYYY-MM-DD -> days（読めなければ非ゼロで返し、読
   echo $(( (today_epoch - e) / 86400 ))
 }
 
+# 既定ブランチ以外（機能ごとのブランチ）の上か。そこでは進捗を計画に書き、handoff.md は既定ブランチを取り込む
+# ときにまとめて直すので、項目 1 の日数・1b・12（handoff の遅れ）を言わない。どのブランチも同じ handoff.md を書き換えると
+# マージのたびに競合するため。既定ブランチの探し方は check.sh の --since auto と同じ。分からないとき・HEAD が
+# ブランチから切り離されているときは偽（黙らずに言う方へ倒す）。
+on_feature_branch() {
+  local cur base b
+  cur="$(git symbolic-ref -q --short HEAD 2>/dev/null)"
+  [ -n "$cur" ] || return 1
+  base="${HARNESS_BASE_BRANCH:-}"
+  if [ -z "$base" ]; then
+    base="$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)"; base="${base#origin/}"
+  fi
+  if [ -z "$base" ]; then
+    for b in main master; do
+      if git rev-parse -q --verify "refs/heads/$b" >/dev/null 2>&1; then base="$b"; break; fi
+    done
+  fi
+  [ -n "$base" ] && [ "$cur" != "$base" ]
+}
+FEATURE_BRANCH=0; on_feature_branch && FEATURE_BRANCH=1
+
 # 1. handoff の鮮度
 if [ -f "$DOCS/handoff.md" ]; then
   upd_raw=$(sed -n 's/^最終更新: *//p' "$DOCS/handoff.md" | head -1 | tr -d '\r')
@@ -104,7 +126,7 @@ if [ -f "$DOCS/handoff.md" ]; then
   elif [ "$upd" = "YYYY-MM-DD" ]; then
     report WARN "docs/handoff.md が雛形のまま（最終更新: YYYY-MM-DD）" "session-handoff で現在地を書く"
   else
-    d=$(days_since "$upd") && [ "$d" -gt "$DAYS" ] && report WARN "docs/handoff.md の最終更新が ${d} 日前（${upd}）" "現在地が古い。session-handoff で更新するか、休止中なら明記する"
+    [ "$FEATURE_BRANCH" = 0 ] && d=$(days_since "$upd") && [ "$d" -gt "$DAYS" ] && report WARN "docs/handoff.md の最終更新が ${d} 日前（${upd}）" "現在地が古い。session-handoff で更新するか、休止中なら明記する"
   fi
 
   # 1b. handoff の鮮度（コミット数）。日数とは独立に判定する（A4）: 同じ日に何コミットしても
@@ -119,7 +141,7 @@ if [ -f "$DOCS/handoff.md" ]; then
   # 非 ASCII ファイル名の doc だけを触ったコミットが「docs 以外を触った」に誤分類される
   # （A3 が非 ASCII ファイル名で成立しない。最終レビュー指摘。回帰: tests/gc.sh G25）。
   handoff_anchor=$(git log -1 --format=%H -- "$DOCS/handoff.md" 2>/dev/null)
-  if [ -n "$handoff_anchor" ]; then
+  if [ -n "$handoff_anchor" ] && [ "$FEATURE_BRANCH" = 0 ]; then
     non_docs_since=0; in_commit=0; cur_non_docs=0
     while IFS= read -r line; do
       case "$line" in
@@ -363,7 +385,7 @@ fi
 #     比較は日付ではなくコミットの祖先関係（`git merge-base --is-ancestor`）で行う。
 #     `.harness/state/` と違い `docs/plans/` は git 管理下なので、コミット順序がそのまま
 #     追える（日付比較に落とすと「同じ日の漏れ」を取り逃す。spec の「合意済みの決定」参照）。
-if [ -d "$DOCS/plans/active" ]; then
+if [ "$FEATURE_BRANCH" = 0 ] && [ -d "$DOCS/plans/active" ]; then
   while IFS= read -r f; do
     plan_anchor=$(git log -1 --format=%H -- "$f" 2>/dev/null)
     [ -z "$plan_anchor" ] && continue     # 未コミットの計画は項目 5 が別途報告する

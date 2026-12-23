@@ -3,6 +3,21 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.16.0] - 2026-12-24
+
+- 追加（`task-orchestrate`）: **レーンの決まり。** 1 機能 = 1 ブランチ = 1 checkout = 統括 1 つ。レーンを監視する常駐の親は置かない。1 つの PR に収まらない要望は、main レーンの計画セッションで先に機能に分ける。共有する API・データの形は機能レーンの中で変えない。
+- 変更（`task-orchestrate`）: 統括のセッションを切るのを「タスクが終わるたび」から「区切り」（分解の合意後・依存の合流点・最終レビューの前・context の要約が起きた後）にした。
+- 変更（`task-orchestrate`）: 実装役は順番に 1 体ずつを既定にし、worktree での並列は条件付きの例外にした。並列の後は、合わせた結果に検査を 1 回回す。
+- 変更（`task-orchestrate`）: 最終レビューの前に既定ブランチを取り込む。レビューの差分は `git diff <既定ブランチ>...HEAD`、再開時の突き合わせは `git log --first-parent` で見る（取り込んだ他の機能のコミットが混ざるため）。目視は最後の承認にまとめる。
+- 変更（`session-handoff` / `session-catchup` / 共通ルール）: 計画のある機能ブランチの上では、`docs/handoff.md` ではなく機能の計画に進捗を書き、そこから読む。
+- 変更（`harness gc`）: 既定ブランチ以外の上では、handoff の遅れ（日数・コミット数と、計画との前後）を言わない。既定ブランチは `HARNESS_BASE_BRANCH` → `origin/HEAD` → `main` → `master` の順に探し、分からなければ今までどおり言う。
+- 回帰: `tests/gc.sh` G40〜G44。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。
+  2. `docs/roles/orchestrator.md` は seed なので上書きされない。`task-orchestrate` を使うプロジェクトは、このバージョンの雛形（`harness/docs-template/roles/orchestrator.md`）との差分を手で写す。
+  3. worktree で機能を進めるプロジェクトは、worktree の準備（依存のインストール、gitignore された設定の複製、ポートの分け方）を `AGENTS.md` に書く。
+  4. `main` / `master` 以外（`develop` など）で普段作業し、そこで handoff を直しているプロジェクトは、`HARNESS_BASE_BRANCH=<そのブランチ>` を環境変数で渡す（シェルか、エージェントの設定の env）。渡さないと、そのブランチの上で `harness gc` が handoff の遅れを言わない。
+
 ## [2.15.0] - 2026-12-23
 
 - 追加: **公開リポジトリへの push を git の pre-push hook で止める関門**（[決定 0028](docs/decisions/0028-public-push-gate-in-git-pre-push.md)）。`.githooks/pre-push`（コミットする数行の入口）が `.harness/scripts/pre-push.sh` に渡す。git が呼ぶので、ターミナルや Claude Code の `!` からの push でも動く。push 先が公開か、公開かどうかを確認できないとき、次のどちらかで止め、直し方を出す。

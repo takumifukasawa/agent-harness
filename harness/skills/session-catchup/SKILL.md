@@ -8,7 +8,7 @@ description: ハーネス導入済みプロジェクトでセッションを始�
 ## 手順
 
 1. **索引だけ読む**: `docs/README.md`。開くべき doc を決める。ここで本文を読み始めない。
-2. **現在地を読む**: `docs/handoff.md`。`最終更新` の日付と `NEXT` を拾う。`.harness/state/` があれば `progress.json` の未確定事項も見る。
+2. **現在地を読む**: `docs/handoff.md`。`最終更新` の日付と `NEXT` を拾う。機能ブランチの上では handoff は分岐した時点のものなので、その機能の計画（`.harness/state/progress.json` の `plan`）があれば先に読む。`.harness/state/` があれば `progress.json` の未確定事項も見る。
 3. **実態と照合する**: `git log --oneline -20`、`git status --short`。handoff の記述より新しいコミットがあれば、handoff は古い。未追跡ファイルに doc があれば「未コミットの正史」として報告する。
 4. **規律を拾う**: 触る予定のディレクトリに `AGENTS.md` があれば読む（`docs/rules/README.md` に一覧）。
 5. **ハーネスの健康**: `harness status` が使えれば実行し、managed ファイルの drift を報告に含める。
