@@ -5,7 +5,8 @@
 # 流れ（レビューは push 1 回につき 1 回。commit ごとにはしない）:
 #   1. push を頼まれたら、push していない範囲（git log --branches --not --remotes）をまとめてレビューする
 #   2. 問題なしなら印を付ける:  bash .harness/scripts/push-gate.sh --stamp
-#      （印は .git/harness-push-reviewed。git の中なのでコミットされない。push していないブランチの先端を記録する）
+#      （印は .git/harness-push-reviewed。git の中なのでコミットされない。付くのは今のブランチの先端だけ。別のものを
+#      push するなら --stamp <ブランチやタグ>...、git push --all / --tags などなら --stamp --all。2.17.1）
 #   3. 問題があれば直し、push していないコミットを書き換えてから（git commit --amend、
 #      git reset --soft <push 済みの基点> で作り直す など）1 に戻る。上流に乗ったものは書き換えない
 # この hook は、push する先端（push の引数から決める。refspec が無ければ今のブランチ）が印に載っているときだけ通す。
@@ -86,10 +87,27 @@ links_fix='push していないコミットからリンクを外してから（�
 # ---- 印を付ける（レビューで問題なしと判断した後に、エージェントか人が実行する） ----
 if [ "${1:-}" = "--stamp" ]; then
   gd="$(git rev-parse --absolute-git-dir 2>/dev/null)" || { echo "push-gate --stamp: git のリポジトリの中で実行する" >&2; exit 1; }
-  tips="$(unpushed_tips .)"
-  if [ -z "$tips" ]; then echo "push-gate --stamp: push していないコミットは無い（印は要らない）"; exit 0; fi
-  # 先端ごとに見る（1.9.1）。リンクのあるブランチがあっても、無関係な他のブランチには印を付ける
-  # （worktree を共有するリポジトリでは、別の作業場のブランチも手元のブランチとして並ぶ）
+  shift
+  # 印を付けるのは名指しされたものだけ（2.17.1）。無ければ今のブランチ（refspec の無い git push と同じ範囲）。
+  # 手元の全部に付けると、レビューしていない別のブランチまで関門を通る
+  if [ "${1:-}" = "--all" ] && [ $# -eq 1 ]; then
+    what="手元のブランチとタグ"; tips="$(unpushed_tips .)"
+  else
+    [ $# -gt 0 ] || set -- HEAD
+    what="$*"; tips=""
+    for t in "$@"; do
+      case "$t" in -*) echo "push-gate --stamp: ${t} は使えない。使い方: --stamp [<ブランチやタグ>... | --all]" >&2; exit 1 ;; esac
+      c="$(git rev-parse -q --verify "$t^{commit}" 2>/dev/null)" ||
+        { echo "push-gate --stamp: ${t} が見つからない。印は付けていない。push するブランチかタグの名前を渡す。" >&2; exit 1; }
+      [ -n "$(git rev-list -1 "$c" --not --remotes 2>/dev/null)" ] || continue
+      case " $tips " in *" $c "*) ;; *) tips="$tips $c" ;; esac
+    done
+  fi
+  if [ -z "$tips" ]; then
+    echo "push-gate --stamp: ${what} に push していないコミットは無い（印は要らない）。別のブランチを push するなら --stamp <ブランチ> と名指しする。"
+    exit 0
+  fi
+  # 先端ごとに見る（1.9.1）。リンクのある先端があっても、ほかの先端には印を付ける
   now="$(date +%Y-%m-%dT%H:%M:%S%z)"; ok=""; bad=""
   for t in $tips; do
     links="$(claude_links . "$t")"
@@ -351,7 +369,7 @@ is_stamped() { # <リポジトリ> <印のファイル> <コミット>
   return 1
 }
 gate_repo() { # <リポジトリのディレクトリ> <push される ref（空白区切り）| * | ->
-  local dir="$1" spec="$2" gd tips="" t c missing="" stamp scope
+  local dir="$1" spec="$2" gd tips="" t c missing="" stamp scope stamp_cmd
   [ -d "$dir" ] || deny "agent-harness: push-gate: push 先のディレクトリ（${dir}）が辿れない。判定できないので止めた。"
   gd="$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null)" || return 0   # git の外での push は git 自身が失敗する
   [ "$spec" = "-" ] && return 0                                                # 削除だけの push はコミットを上げない
@@ -361,9 +379,12 @@ gate_repo() { # <リポジトリのディレクトリ> <push される ref（空
       [ -n "$(git -C "$dir" rev-list -1 "$c" --not --remotes 2>/dev/null)" ] && tips="$tips $c"
     done
   fi
-  if [ "$spec" = "*" ]; then tips="$(unpushed_tips "$dir")"; scope="--branches --tags HEAD"
+  if [ "$spec" = "*" ]; then tips="$(unpushed_tips "$dir")"; scope="--branches --tags HEAD "
   else scope="$(for t in $spec; do printf '%s ' "$t"; done)"; fi
   [ -n "$(printf '%s' "$tips" | tr -d '[:space:]')" ] || return 0
+  # エラー文で勧める印のコマンド。push するものと同じ範囲を名指しする（2.17.1）
+  stamp_cmd="bash .harness/scripts/push-gate.sh --stamp"
+  case "$spec" in "*") stamp_cmd="$stamp_cmd --all" ;; HEAD) ;; *) stamp_cmd="$stamp_cmd ${scope% }" ;; esac
   stamp="$gd/$STAMP_NAME"
   for t in $tips; do
     is_stamped "$dir" "$stamp" "$t" || missing="$missing ${t:0:7}"
@@ -392,9 +413,9 @@ gate_repo() { # <リポジトリのディレクトリ> <push される ref（空
     return 0
   fi
   case "$cmd" in
-    *--stamp*) deny "agent-harness: push-gate: --stamp と push が同じコマンドに入っている。hook はコマンドの実行前に走るので、同じコマンドの中で付ける印は間に合わない（印の無い先端:${missing}）。先に bash .harness/scripts/push-gate.sh --stamp だけを実行し、そのあと push を別のコマンドで実行する。" ;;
+    *--stamp*) deny "agent-harness: push-gate: --stamp と push が同じコマンドに入っている。hook はコマンドの実行前に走るので、同じコマンドの中で付ける印は間に合わない（印の無い先端:${missing}）。先に ${stamp_cmd} だけを実行し、そのあと push を別のコマンドで実行する。" ;;
   esac
-  deny "agent-harness: push-gate: push する範囲がまだレビューされていない（印の無い先端:${missing}）。git log ${scope}--not --remotes の範囲をセキュリティの観点でレビューし、問題なければ bash .harness/scripts/push-gate.sh --stamp で印を付けてから、push を別のコマンドで実行する（同じコマンドの中の印は間に合わない）。問題があれば直し、push していないコミットを書き換えてから（上流に乗ったものは書き換えない）レビューし直す。"
+  deny "agent-harness: push-gate: push する範囲がまだレビューされていない（印の無い先端:${missing}）。git log ${scope}--not --remotes の範囲をセキュリティの観点でレビューし、問題なければ ${stamp_cmd} で印を付けてから、push を別のコマンドで実行する（同じコマンドの中の印は間に合わない）。問題があれば直し、push していないコミットを書き換えてから（上流に乗ったものは書き換えない）レビューし直す。"
 }
 seen=""
 while IFS= read -r t; do
