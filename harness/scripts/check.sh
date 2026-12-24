@@ -704,9 +704,17 @@ if [ "$fail" -gt 0 ]; then
     [ "$task_n" -eq 0 ] && { echo "  このタスクのせいの失敗は無いので、終了コードは 0。報告に分類を書く。"; final=0; }
   fi
 fi
-if [ -n "$STOP_TREE" ] && [ "$(stop_tree)" = "$STOP_TREE" ]; then
-  stop_result=pass; [ "$final" -eq 0 ] || stop_result=fail
-  (cd "$ROOT" && CLAUDE_PROJECT_DIR="$ROOT" bash "$STOP_GATE" --record "$STOP_TREE" "$stop_result" </dev/null)
+STOP_NOTE=""
+if [ -n "$STOP_TREE" ]; then
+  stop_after="$(stop_tree)"
+  if [ "$stop_after" = "$STOP_TREE" ]; then
+    stop_result=pass; [ "$final" -eq 0 ] || stop_result=fail
+    stop_scope=full; [ "$CHANGED_MODE" = 1 ] && stop_scope=diff
+    printf '%s\n' "$CHANGED" | (cd "$ROOT" && CLAUDE_PROJECT_DIR="$ROOT" bash "$STOP_GATE" --record "$STOP_TREE" "$stop_result" "$stop_scope")
+  else
+    STOP_NOTE="検査の間に中身が変わったので、Stop hook 用の記録を残さない（$(git -C "$ROOT" -c core.quotePath=false diff --name-only "$STOP_TREE" "$stop_after" 2>/dev/null | head -3 | paste -sd ' ' -)）。検査が作るファイルなら .gitignore に入れる。"
+    echo "  NOTE: $STOP_NOTE"
+  fi
 fi
 # ---- 5 行以内の要約（--log / --task）----
 if [ -n "$LOG_FILE" ]; then
@@ -734,6 +742,7 @@ if [ -n "$LOG_FILE" ]; then
     [ -n "$big_fail" ] && note="${note} 落ちた出力が ${FAIL_OUT_MAX} 行超（${big_fail}。check-tuning スキルで reporter を短く）。"
     warn_n="$(grep -cE "$WARN_RE" "$LOG_FILE" 2>/dev/null || true)"
     [ "${warn_n:-0}" -gt "$SCOPE_OUT_N" ] && note="${note} WARN $((warn_n - SCOPE_OUT_N)) 行。"
+    [ -n "$STOP_NOTE" ] && note="${note} ${STOP_NOTE}"
     [ -n "$note" ] && echo "注意:${note}"
     echo "ログ: ${LOG_SHOW}（落ちた検査の出力は grep -n -A30 '^── <表示名>' で読む。全文を読まない）"
   } >&3

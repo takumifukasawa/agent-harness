@@ -844,6 +844,10 @@ if [ -f "$ROOT/.harness/checks.sh" ] && [ -f "$ROOT/.harness/scripts/stop-gate.s
     false) sg="求めない（git config harness.stopRequiresCheck false。この clone だけ）" ;;
     *) if [ "$sg_file" = always ]; then sg="求める（.harness/checks.sh の STOP_CHECK=always）"; else sg="求めない（既定）"; fi ;;
   esac
+  case "$sg" in 求める*) grep -qF '.harness/scripts/stop-gate.sh' "$ROOT/.claude/settings.json" 2>/dev/null ||
+    report WARN "終わる前の harness check を求める設定だが、.claude/settings.json に Stop hook が無いので働かない" \
+      "bash .harness/bin/harness update で入れる（node が無ければ .harness/adapters/claude.settings.fragment.json の hooks.Stop と SessionStart を手で写す）" ;;
+  esac
   report INFO "Claude Code が終わる前の harness check: ${sg}" "求めるなら .harness/checks.sh の先頭に STOP_CHECK=always。求めないなら消す"
 fi
 

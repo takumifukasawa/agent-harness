@@ -9,19 +9,19 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d)" || { echo "tests/stop-gate.sh: mktemp -d に失敗した"; exit 2; }
 trap 'rm -rf "$WORK"' EXIT INT TERM
 unset CLAUDE_PROJECT_DIR
-passed=0; failed=0; failed_names=()
+SID=s1; passed=0; failed=0; failed_names=()
 g() { git -C "$W" -c user.email=t@t -c user.name=t "$@"; }
 new_repo() { # <名前> [有効にする行]
   W="$WORK/$1"; mkdir -p "$W/.harness/scripts" "$W/docs"
   cp "$REPO/harness/scripts/check.sh" "$REPO/harness/adapters/claude/stop-gate.sh" "$W/.harness/scripts/"
-  printf '%s\ncheck "unit" "test ! -f broken"\n' "${2-STOP_CHECK=always}" >"$W/.harness/checks.sh"
+  case "${2-}" in *check*) printf '%s\n' "$2" ;; *) printf '%s\ncheck "unit" "test ! -f broken"\n' "${2-STOP_CHECK=always}" ;; esac >"$W/.harness/checks.sh"
   echo a >"$W/a.txt"; git init -q -b main "$W"; g add -A; g commit -q -m base
   hook --baseline
 }
 hook() { # <--baseline | stop> [active] [追加の JSON]
   local arg=""; [ "$1" = --baseline ] && arg=--baseline
-  OUT="$(printf '{"session_id":"s1","hook_event_name":"Stop","stop_hook_active":%s,"last_assistant_message":"\\"type\\":\\"subagent\\""%s}' \
-    "${2:-false}" "${3:-}" | (cd "$W" && bash .harness/scripts/stop-gate.sh $arg) 2>&1)"
+  OUT="$(printf '{"session_id":"%s","hook_event_name":"Stop","stop_hook_active":%s,"last_assistant_message":"\\"type\\":\\"subagent\\""%s}' \
+    "$SID" "${2:-false}" "${3:-}" | (cd "$W" && bash .harness/scripts/stop-gate.sh $arg) 2>&1)"
 }
 chk() { (cd "$W" && bash .harness/scripts/check.sh "$@") >/dev/null 2>&1; }
 expect() { # <名前> <block|allow|warn> [正規表現]
@@ -68,9 +68,44 @@ hook stop;                                expect "S18: harness check が走っ�
 rm -rf "$W/.git/harness-check.lock"
 hook --baseline; hook stop;               expect "S19: 再開で --baseline が呼ばれても、検査していない変更を忘れない" block
 printf 'STOP_CHECK=always\ncheck "unit" "echo x >>a.txt"\n' >"$W/.harness/checks.sh"
-chk; hook stop;                           expect "S20: 検査の間に中身が変わったら、通った記録にしない" block
+n="$(wc -l <"$W/.git/harness-check-runs")"; OUT="$(cd "$W" && bash .harness/scripts/check.sh 2>&1 | grep 'NOTE: 検査の間に')"
+case "$OUT" in *a.txt*) [ "$n" = "$(wc -l <"$W/.git/harness-check-runs")" ] && OUT="" ;; *) OUT="NOTE が無い: $OUT" ;; esac
+                                          expect "S20: 検査の間に中身が変わったら、記録を残さず、変わったファイルを言う" allow
 g config harness.stopRequiresCheck false
 hook stop;                                expect "S21: git config の false が checks.sh より優先される" allow
+
+ON='STOP_CHECK=always
+check on "a.txt" "a" "! grep -q BROKEN a.txt"'
+new_repo narrow "$ON"; start="$(g rev-parse --short=12 HEAD)"
+echo BROKEN >"$W/a.txt"; g commit -q -am c
+hook stop;                                expect "S24: 勧める検査は、開始時のコミットからの差分にする" block "check --since ${start}"
+chk --since auto; hook stop true;         expect "S25: 既定ブランチでコミットした後の --since auto は変更を見ていないので、通ったと数えない" block '範囲が狭く'
+chk --since "$start"; hook stop true;     expect "S26: 勧めた範囲で回すと、壊れた変更を見つける" block '落ちている'
+echo ok >"$W/a.txt"; g commit -q -am d; chk --since "$start"; hook stop true
+                                          expect "S27: 直して勧めた範囲で通れば通す" allow
+new_repo cnt; for i in 1 2 3; do echo "$i$i" >"$W/a.txt"; hook stop "$([ $i = 1 ] && echo false || echo true)"; done
+echo 44 >"$W/a.txt"; hook stop;           expect "S28: 利用者の新しい指示では 1 回目から数え直す" block '1/3 回目'
+for ty in workflow teammate; do
+  hook stop false ",\"background_tasks\":[{\"id\":\"1\",\"type\":\"${ty}\",\"status\":\"running\"}]"
+                                          expect "S29: ${ty} が動いている間は差し戻さない" allow
+done
+SID=s2; hook --baseline; hook stop;       expect "S30: 別のセッションは、そのセッションの開始時から見る" allow
+SID=s1; hook stop;                        expect "S31: 前のセッションの控えは変わらない" block
+SID=s3; hook stop;                        expect "S32: 開始時の控えが無ければ、HEAD からの変更を見る" block
+SID=s1; new_repo inner; git -C "$W" worktree add -q "$W/wt-in" -b in
+hook stop;                                expect "S33: リポジトリの中に作った worktree は変更に数えない" allow
+if [ "$(id -u)" != 0 ]; then
+  echo q >"$W/noread"; chmod 000 "$W/noread"
+  hook stop;                              expect "S34: 中身を読めなければ、そう伝えて通す" warn '読めず'
+  chmod 600 "$W/noread"
+fi
+if command -v node >/dev/null 2>&1; then
+  new_repo frag; rm -rf "$W/.git/harness-stop-gate"
+  c="$(node -e 'const f=require(process.argv[1]);console.log(f.hooks.SessionStart.flatMap(e=>e.hooks).map(h=>h.command).find(c=>c.includes("stop-gate.sh")))' "$REPO/harness/adapters/claude/settings.fragment.json")"
+  OUT="$(printf '{"session_id":"s1","source":"startup"}' | (cd "$W" && CLAUDE_PROJECT_DIR="$W" bash -c "$c") 2>&1)"
+  [ -s "$W/.git/harness-stop-gate/s1" ] || OUT="控えが作られていない"
+                                          expect "S35: 配布する SessionStart のコマンドが、開始時の中身を控える" allow
+fi
 
 miss=0; for i in 1 2 3 4 5; do new_repo "racy$i"; echo b >"$W/a.txt"; hook stop; case "$OUT" in *block*) ;; *) miss=$((miss + 1)) ;; esac; done
 [ "$miss" = 0 ] || OUT="5 回中 ${miss} 回見逃した"
