@@ -233,6 +233,14 @@ else
   echo "SKIP  P58: cygpath が無い（Windows の Git Bash だけで意味がある）"
 fi
 
+# P61〜（2.17.0。決定 0030）: force push は書く位置を問わず止める（settings の deny は前方一致なので後ろの --force を拾えない）
+for c in "git push origin main --force" "git push origin main -f" "git push -uf origin main" "git push origin +main" \
+  "git push origin +HEAD:main" "git push --force-with-lease=main origin main" "git -C . push origin main --force"; do
+  run_gate "$c"; expect "P61: ${c} を止める" deny 'force push'
+done
+g -C "$W" checkout -q main; stamp
+run_gate "git push --follow-tags origin main"; expect "P62: --follow-tags は force とみなさない" allow
+
 echo
 echo "tests/push-gate.sh: pass=$passed fail=$failed"
 [ "$failed" = 0 ] || { printf '  failed: %s\n' "${failed_names[@]}"; exit 1; }

@@ -14,6 +14,7 @@
 # 先端が 1 つでも変われば（コミットを足した、書き換えた）印は効かなくなり、もう一度レビューが要る。
 #
 # 止めるもの（判定できない形は止める側に倒す）:
+#   - force push（--force / -f / --force-with-lease / refspec の +。位置を問わない。2.17.0）
 #   - 印の無い先端を push する push（--stamp と同じコマンドの push は、印が間に合わないので止まる）
 #   - push する範囲のコミットメッセージ・追加行に claude.ai のリンク（セッション・artifact など）がある push
 #     （--stamp もこのときは印を付けない。1.5.0）
@@ -256,6 +257,18 @@ scan_git() { # $@ = git の後ろの語
   n_push=$((n_push + 1))
   for t in "$@"; do
     case "$t" in --dry-run|-n) n_dry=$((n_dry + 1)); return 0 ;; --*) ;; -*n*) n_dry=$((n_dry + 1)); return 0 ;; esac
+  done
+  # force push（2.17.0。決定 0030）。settings の deny は `git push --force*` の前方一致なので、後ろに付けた --force や
+  # refspec の + を拾えない。見分け方は harness/adapters/codex/deny.sh の judge_git と同じ（片方を直したら両方を直す）
+  for t in "$@"; do
+    case "$t" in
+      --force|--force=*|--force-with-lease|--force-with-lease=*|--force-if-includes) ;;
+      --*) continue ;;
+      -*f*) ;;
+      +*) ;;
+      *) continue ;;
+    esac
+    deny "agent-harness: push-gate: force push（${t}）は指示なしに行わない（AGENTS.md）。要るなら利用者が実行する。"
   done
   # push される ref（1.9.1）。関門は push するものだけを見る（手元の無関係なブランチで止めない）。
   # 「*」= 手元の全部（--all など・push.default=matching・remote.*.push・glob の refspec）、「-」= コミットを上げない（削除だけ）

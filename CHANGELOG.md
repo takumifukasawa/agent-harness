@@ -3,6 +3,17 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.17.0] - 2026-12-24
+
+- 追加（Claude Code）: **検査を通さないまま終わろうとしたら差し戻す Stop hook**（`.harness/scripts/stop-gate.sh`。[決定 0030](docs/decisions/0030-stop-gate.md)）。既定は無効で、`.harness/checks.sh` の先頭に `STOP_CHECK=always` を書いたプロジェクトだけで働く。hook は検査を回さず、今の中身で `harness check` が通った記録があるかだけを見る。質問だけの turn、`docs/` だけの変更、subagent や検査が裏で動いている間は差し戻さない。3 回差し戻しても通らなければ、利用者に伝えて通す。
+- 追加: `harness check`（`--fast` と `--only` を除く）が、`STOP_CHECK=always` のプロジェクトで、検査した中身と結果を `.git/harness-check-runs` に記録する。
+- 修正（Claude Code の push の関門）: **force push を書く位置を問わず止める。** settings の deny（`git push --force*`）は前方一致なので、`git push origin main --force` や `git push origin +main` に一致しなかった。
+- 追加: `harness doctor` が `STOP_CHECK` の設定を INFO で表示する。
+- 回帰: `tests/stop-gate.sh`、`tests/push-gate.sh` P61・P62、`tests/lockfile.sh` L1。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。コミットに出るのは `.harness/manifest.json`、`.gitignore`、`.claude/settings.json`。
+  2. 使うなら `.harness/checks.sh` の先頭に `STOP_CHECK=always` を書く。先に、プロダクトの検査が登録されていて、普段の `harness check --since auto` が数分以内に終わることを確かめる。この clone だけで試すなら `git config harness.stopRequiresCheck true`。
+
 ## [2.16.0] - 2026-12-24
 
 - 追加（`task-orchestrate`）: **レーンの決まり。** 1 機能 = 1 ブランチ = 1 checkout = 統括 1 つ。レーンを監視する常駐の親は置かない。1 つの PR に収まらない要望は、main レーンの計画セッションで先に機能に分ける。共有する API・データの形は機能レーンの中で変えない。

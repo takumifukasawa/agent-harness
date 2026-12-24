@@ -97,6 +97,8 @@ L1() {
   if command -v node >/dev/null 2>&1; then
     node -e 'const s=require(process.argv[1]);const h=((s.hooks||{}).PreToolUse||[]).flatMap(e=>e.hooks||[]);process.exit(h.some(x=>String(x.command).includes(".harness/scripts/push-gate.sh"))?0:1)' "$BASE/.claude/settings.json" ||
       errors+=(".claude/settings.json の PreToolUse に push-gate が無い")
+    node -e 'const s=require(process.argv[1]);const h=((s.hooks||{}).Stop||[]).flatMap(e=>e.hooks||[]);process.exit(h.some(x=>String(x.command).includes(".harness/scripts/stop-gate.sh"))?0:1)' "$BASE/.claude/settings.json" ||
+      errors+=(".claude/settings.json の Stop に stop-gate が無い")
   fi
 }
 L1; ok_or_fail "L1: 配布物は .gitignore され、コミットされるのは manifest・seed・AGENTS.md・CLAUDE.md・settings だけ"

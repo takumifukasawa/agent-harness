@@ -835,6 +835,18 @@ if [ -f "$ROOT/.harness/checks.sh" ]; then
   report INFO "push の前の harness check --full: ${pf}" "$pf_fix"
 fi
 
+# ---------------------------------------------------------------- Stop hook の関門（2.17.0。決定 0030）
+# 読み方は harness/adapters/claude/stop-gate.sh の enabled と同じ（複製。片方を直したら両方を直す）
+if [ -f "$ROOT/.harness/checks.sh" ] && [ -f "$ROOT/.harness/scripts/stop-gate.sh" ]; then
+  sg_file="$(sed -n 's/^[[:space:]]*STOP_CHECK=["'"'"']\{0,1\}\([a-z]*\).*/\1/p' "$ROOT/.harness/checks.sh" 2>/dev/null | tail -1)"
+  case "$(git -C "$ROOT" config --get harness.stopRequiresCheck 2>/dev/null || true)" in
+    true)  sg="求める（git config harness.stopRequiresCheck true。この clone だけ）" ;;
+    false) sg="求めない（git config harness.stopRequiresCheck false。この clone だけ）" ;;
+    *) if [ "$sg_file" = always ]; then sg="求める（.harness/checks.sh の STOP_CHECK=always）"; else sg="求めない（既定）"; fi ;;
+  esac
+  report INFO "Claude Code が終わる前の harness check: ${sg}" "求めるなら .harness/checks.sh の先頭に STOP_CHECK=always。求めないなら消す"
+fi
+
 # ---------------------------------------------------------------- related だけで全体を回す検査が無い（2.8.1）
 # related は import をたどって関係するテストを選ぶので、設定・依存・CSS の変更では選び損ねる。そのパスを on に書いた
 # related の無い検査が無いと、そうした変更で壊れても --full（計画の最終レビューの前・リリースの前）まで気付かない。

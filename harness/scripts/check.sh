@@ -565,6 +565,12 @@ run_queue() {
   QUEUE_PIDS=""; QUEUE_TMPD=""; rm -rf "$tmpd"
 }
 
+# Stop hook の関門（決定 0030）のための記録。STOP_CHECK=always のプロジェクトだけ中身のハッシュが返る。
+# 検査の間に中身が変わったら、何を検査したか言えないので記録しない（下の final の後で比べる）。
+STOP_GATE="$ROOT/.harness/scripts/stop-gate.sh"; STOP_TREE=""
+stop_tree() { [ -f "$STOP_GATE" ] && (cd "$ROOT" && CLAUDE_PROJECT_DIR="$ROOT" bash "$STOP_GATE" --tree </dev/null 2>/dev/null); }
+if [ "$FAST" = 0 ] && [ -z "$ONLY" ]; then STOP_TREE="$(stop_tree)"; fi
+
 # shellcheck disable=SC1090
 source "$CHECKS"
 run_queue
@@ -697,6 +703,10 @@ if [ "$fail" -gt 0 ]; then
     echo "  分類（--retry）: このタスクのせい=[${CL_TASK}] 単独で回し直して通った=[${CL_FLAKY}] 既知の失敗=[${CL_KNOWN}]"
     [ "$task_n" -eq 0 ] && { echo "  このタスクのせいの失敗は無いので、終了コードは 0。報告に分類を書く。"; final=0; }
   fi
+fi
+if [ -n "$STOP_TREE" ] && [ "$(stop_tree)" = "$STOP_TREE" ]; then
+  stop_result=pass; [ "$final" -eq 0 ] || stop_result=fail
+  (cd "$ROOT" && CLAUDE_PROJECT_DIR="$ROOT" bash "$STOP_GATE" --record "$STOP_TREE" "$stop_result" </dev/null)
 fi
 # ---- 5 行以内の要約（--log / --task）----
 if [ -n "$LOG_FILE" ]; then
