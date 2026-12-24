@@ -1,6 +1,6 @@
 # handoff — 現在地
 
-最終更新: 2026-12-23（2.14.2 と 2.15.0 を出した。prompt-audit の指摘を反映し、公開リポジトリへの push を git の pre-push hook で止める関門を足した）
+最終更新: 2026-12-24（2.16.0 を main にマージした。1 機能に統括 1 つ・区切りで /clear・目視は承認時にまとめる。未 push）
 
 ## いま何をしているか（1〜3 行）
 
@@ -13,11 +13,11 @@
 | 項目 | 状態 | 出典 |
 |---|---|---|
 | ブランチ | `main`。2026-12-23 に 2.15.0 まで push（origin との差は出典のコマンドで確かめる） | `git status -sb` |
-| VERSION | 2.15.0 | `VERSION`, `CHANGELOG.md` |
+| VERSION | 2.16.0（未 push） | `VERSION`, `CHANGELOG.md` |
 | 検査 | 全件 pass が期待値。リリース前は `--full` | `bash .harness/bin/harness check --full` |
 | `harness doctor` | FAIL 0 が期待値 | `bash .harness/bin/harness doctor` |
 | 導入コピーの drift | なし | `bash .harness/bin/harness status` |
-| 決定 | 0001〜**0028** | `docs/decisions/README.md` |
+| 決定 | 0001〜**0029** | `docs/decisions/README.md` |
 | 計画 | `docs/plans/active/` に 5 件（auto-update / check-speed-2 / payload-containment / push-review-project-criteria / task-test-scope）。このセッションでは触っていない | `ls docs/plans/active/` |
 | 技術負債 | 未着手は表の「未着手」の行 | `docs/tech-debt.md` |
 
@@ -27,6 +27,8 @@
 2. **Codex の ask を見直す条件を見張る** Codex の PreToolUse hook が `permissionDecision: "ask"` に対応したら、`harness/adapters/codex/deny.sh` の `reset --hard` と `branch -D` を ask に揃える（決定 0027 のやり直す条件 a）。
 3. **2026-10-07 時点からの持ち越し（未確認）** 0.10.1 の実機確認（implementer が `CLAUDE_CODE_SUBAGENT_MODEL` で走るか）、統括の既定モデル方針の書き戻し、dogfood で見つかった 2 つの想定外（`DESIGN.md` §11）。その後のリリースで片付いたかは確かめていない。着手前に決定 0011・`DESIGN.md` §11 と照らす。
 4. **2.15.0 を導入先で確かめる** `docs/roles/orchestrator.md` は seed なので、task-orchestrate を使う導入先には 2.14.2 の変更を手で写す。自前の `.githooks/pre-push` がある導入先では関門が動かないので、`harness doctor` の案内に従う。
+
+5. **2.16.0 を push し、実際の 1 機能で試す** push はユーザーの指示を受けてから（`--full`、push していない範囲のレビュー、`push-gate.sh --stamp`）。その後、どれか 1 機能を決定 0029 の流れで通し、統括の書き戻し漏れ・取り込み後に落ちた検査・目視の後の手戻りの件数を数える。擬似的な検証で確かめていない範囲は決定 0029 に書いた。個人設定の `agent-instructions/common.md`「並列作業」にも例外を 1 行足してある（コミット済み・未 push）。
 
 ## 別の PC で再開するとき
 

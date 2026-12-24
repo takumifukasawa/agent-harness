@@ -40,7 +40,7 @@ expect_not_out() { # 出力にこの正規表現が無いこと
 }
 
 run_gc() { # [args...]
-  OUT="$(cd "$PROJ" && bash "$GC" "$@" 2>&1)"; CODE=$?
+  OUT="$(cd "$PROJ" && env -u HARNESS_BASE_BRANCH ${BASE_ENV:+HARNESS_BASE_BRANCH="$BASE_ENV"} bash "$GC" "$@" 2>&1)"; CODE=$?
 }
 
 # ---------------------------------------------------------------- setup 部品
@@ -891,6 +891,72 @@ expect_spec_dir_absent() {
 }
 scenario "G39: docs/spec/ が無ければクラッシュせず何も言わない" \
   setup_spec_dir_absent expect_spec_dir_absent
+
+# ---------------------------------------------------------------- 機能ブランチでは handoff の遅れを言わない（決定 0029）
+# 機能ごとの worktree では進捗を計画に書き、handoff.md はマージの直前にまとめて直す。途中の
+# 「計画だけ進んだ」「コミットが積まれた」は正常な状態なので、項目 1 の日数・1b・12 は既定ブランチの上でだけ言う。
+BASE_ENV=""  # run_gc が HARNESS_BASE_BRANCH として渡す（空なら渡さない）
+lane_commits() { # 計画のコミット 1 件 + docs 以外のコミット 10 件を今のブランチに積む
+  mkdir -p "$PROJ/docs/plans/active" || return 1
+  printf '# foo\n\n- 開始: 2026-09-01\n- 状態: 進行中\n' >"$PROJ/docs/plans/active/foo.md"
+  ( cd "$PROJ" && git add -A && git -c user.email=t@t -c user.name=t commit -q -m "plan foo" &&
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+      echo "$i" >"src.txt"; git add -A; git -c user.email=t@t -c user.name=t commit -q -m "c$i" || exit 1
+    done ) >/dev/null 2>&1 || { errors+=("setup: コミットに失敗した"); return 1; }
+}
+expect_lane_silent() {
+  run_gc
+  expect_not_out '書き戻しが追いついていない'
+  expect_not_out '最終更新から docs 以外を触ったコミットが'
+  expect_not_out '最終更新が [0-9]+ 日前'
+  expect_code 0
+}
+expect_lane_reported() {
+  run_gc
+  expect_out '書き戻しが追いついていない'
+  expect_out '最終更新から docs 以外を触ったコミットが 10 件'
+  expect_out '最終更新が 20 日前'
+  expect_code 0
+}
+
+# G40. 機能ブランチの上では、項目 1 の日数・1b・12 を言わない。
+setup_lane_feature() {
+  new_proj || return 1; set_handoff_date "$(days_ago 20)"; commit_all
+  ( cd "$PROJ" && git branch -M main && git switch -q -c feat/x ) >/dev/null 2>&1 || { errors+=("setup: ブランチを作れない"); return 1; }
+  lane_commits
+}
+scenario "G40: 機能ブランチでは handoff の遅れ（コミット数・計画）を言わない" setup_lane_feature expect_lane_silent
+
+# G41. 同じ履歴でも既定ブランチの上なら両方言う（G40 が「常に黙る」実装で通らないように）。
+setup_lane_default() {
+  new_proj || return 1; set_handoff_date "$(days_ago 20)"; commit_all
+  ( cd "$PROJ" && git branch -M main ) >/dev/null 2>&1 || { errors+=("setup: ブランチ名を変えられない"); return 1; }
+  lane_commits
+}
+scenario "G41: 既定ブランチでは同じ履歴で両方言う" setup_lane_default expect_lane_reported
+
+# G42. 既定ブランチが分からない（main / master / origin/HEAD が無い）ときは、黙らずに言う。
+setup_lane_unknown_default() {
+  new_proj || return 1; set_handoff_date "$(days_ago 20)"; commit_all
+  ( cd "$PROJ" && git branch -M trunk ) >/dev/null 2>&1 || { errors+=("setup: ブランチ名を変えられない"); return 1; }
+  lane_commits
+}
+scenario "G42: 既定ブランチが分からなければ黙らない" setup_lane_unknown_default expect_lane_reported
+
+# G43. HARNESS_BASE_BRANCH で既定ブランチを教えれば、main の無いプロジェクトでも機能ブランチで黙る。
+setup_lane_env() {
+  setup_lane_unknown_default || return 1
+  ( cd "$PROJ" && git switch -q -c feat/x ) >/dev/null 2>&1 || { errors+=("setup: ブランチを作れない"); return 1; }
+}
+expect_lane_env() { BASE_ENV=trunk; expect_lane_silent; BASE_ENV=""; }
+scenario "G43: HARNESS_BASE_BRANCH が既定ブランチの判定に効く" setup_lane_env expect_lane_env
+
+# G44. 切り離された HEAD では黙らない（どのブランチの作業か分からない）。
+setup_lane_detached() {
+  setup_lane_feature || return 1
+  ( cd "$PROJ" && git switch -q --detach ) >/dev/null 2>&1 || { errors+=("setup: HEAD を切り離せない"); return 1; }
+}
+scenario "G44: 切り離された HEAD では黙らない" setup_lane_detached expect_lane_reported
 
 # ================================================================ 集計
 echo
