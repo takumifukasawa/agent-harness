@@ -11,6 +11,7 @@ CHECK_JOBS=auto
 # push のたびに --full を求める（2.8.0 から既定は求めない）。main への push は自動 update で全導入先に配られるので、
 # 飛ばした検査を必ず回してから上流に乗せる（決定 0015 の追補、決定 0021）。
 PUSH_FULL_CHECK=always
+STOP_CHECK=always   # Claude Code が検査を通さずに終わろうとしたら差し戻す（決定 0030）
 
 check fast "bash syntax: bin/harness"     "bash -n bin/harness || { echo 'bin/harness に構文エラー。上の行番号を見る。'; exit 1; }"
 check fast "bash syntax: payload scripts" "for f in harness/scripts/*.sh harness/checks.seed.sh; do bash -n \"\$f\" || { echo \"\$f に構文エラー\"; exit 1; }; done"
@@ -58,6 +59,7 @@ check on "harness/scripts/session-start.sh tests/session-start.sh" "session-star
 check on "bin/harness harness/adapters/claude/settings.fragment.json tests/autoupdate.sh" "autoupdate scenarios"  "bash tests/autoupdate.sh"
 # push の前にセキュリティレビューの結果を確かめる関門（1.2.0。決定 0014）
 check on "harness/adapters/claude/push-gate.sh tests/push-gate.sh" "push gate scenarios"         "bash tests/push-gate.sh"
+check on "harness/adapters/claude/stop-gate.sh harness/adapters/claude/settings.fragment.json harness/scripts/check.sh tests/stop-gate.sh" "stop gate scenarios" "bash tests/stop-gate.sh"
 # 公開リポジトリへの push の関門（git の pre-push。決定 0028）
 check on "harness/scripts/pre-push.sh bin/harness tests/pre-push.sh" "pre-push scenarios"      "bash tests/pre-push.sh"
 # 公開してはいけないもの（パス・メールアドレス・トークン・非公開リンク。固有名は一覧があれば）を stage した差分で止める。

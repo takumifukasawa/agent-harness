@@ -1,6 +1,6 @@
 # handoff — 現在地
 
-最終更新: 2026-12-24（2.16.0 を main にマージした。1 機能に統括 1 つ・区切りで /clear・目視は承認時にまとめる。未 push）
+最終更新: 2026-12-24（2.16.0 は push 済み。2.17.0 を main にマージした。push したかは `git status -sb` で確かめる）
 
 ## いま何をしているか（1〜3 行）
 
@@ -8,16 +8,18 @@
 
 2026-12-23 に 2 つ出した。2.14.2 は、スキルと役割文に残っていた導入先に無い文書への参照と、手順どうしの食い違いを直した。2.15.0 は、push 先が公開リポジトリか確認できないときに、秘密情報・登録済みの語・未確認の固有名詞の候補があれば push を止める（決定 0028）。
 
+2026-12-24: 目的と goal を渡して AI に自律的に進めさせる方向へ、順に足すことにした（ユーザーが同意）。(1) Stop hook の関門と force push の穴（2.17.0。決定 0030）、(2) CI と PR ごとの自動レビュー、(3) 管理用セッション（決定 0029 の見直し）。後の段は前の段の検査に頼るので、順番は変えない。
+
 ## 状態
 
 | 項目 | 状態 | 出典 |
 |---|---|---|
-| ブランチ | `main`。2026-12-23 に 2.15.0 まで push（origin との差は出典のコマンドで確かめる） | `git status -sb` |
-| VERSION | 2.16.0（未 push） | `VERSION`, `CHANGELOG.md` |
+| ブランチ | `main`（2.17.0）。origin との差は出典のコマンドで確かめる | `git status -sb` |
+| VERSION | 2.17.0 | `VERSION`, `CHANGELOG.md` |
 | 検査 | 全件 pass が期待値。リリース前は `--full` | `bash .harness/bin/harness check --full` |
 | `harness doctor` | FAIL 0 が期待値 | `bash .harness/bin/harness doctor` |
 | 導入コピーの drift | なし | `bash .harness/bin/harness status` |
-| 決定 | 0001〜**0029** | `docs/decisions/README.md` |
+| 決定 | 0001〜**0030** | `docs/decisions/README.md` |
 | 計画 | `docs/plans/active/` に 5 件（auto-update / check-speed-2 / payload-containment / push-review-project-criteria / task-test-scope）。このセッションでは触っていない | `ls docs/plans/active/` |
 | 技術負債 | 未着手は表の「未着手」の行 | `docs/tech-debt.md` |
 
@@ -28,7 +30,10 @@
 3. **2026-10-07 時点からの持ち越し（未確認）** 0.10.1 の実機確認（implementer が `CLAUDE_CODE_SUBAGENT_MODEL` で走るか）、統括の既定モデル方針の書き戻し、dogfood で見つかった 2 つの想定外（`DESIGN.md` §11）。その後のリリースで片付いたかは確かめていない。着手前に決定 0011・`DESIGN.md` §11 と照らす。
 4. **2.15.0 を導入先で確かめる** `docs/roles/orchestrator.md` は seed なので、task-orchestrate を使う導入先には 2.14.2 の変更を手で写す。自前の `.githooks/pre-push` がある導入先では関門が動かないので、`harness doctor` の案内に従う。
 
-5. **2.16.0 を push し、実際の 1 機能で試す** push はユーザーの指示を受けてから（`--full`、push していない範囲のレビュー、`push-gate.sh --stamp`）。その後、どれか 1 機能を決定 0029 の流れで通し、統括の書き戻し漏れ・取り込み後に落ちた検査・目視の後の手戻りの件数を数える。擬似的な検証で確かめていない範囲は決定 0029 に書いた。個人設定の `agent-instructions/common.md`「並列作業」にも例外を 1 行足してある（コミット済み・未 push）。
+5. **2.16.0 の流れを実際の 1 機能で試す** どれか 1 機能を決定 0029 の流れで通し、統括の書き戻し漏れ・取り込み後に落ちた検査・目視の後の手戻り・レーンを移る手間を数える。擬似的な検証で確かめていない範囲は決定 0029 に書いた。
+6. **このリポジトリで Stop hook の関門（2.17.0）を使ってみる** 差し戻しが本当の抜けを見つけた回数と、待ちが増えただけの回数を数える。抜けを見つけたら導入先に勧める。
+7. **CI と PR ごとの自動レビュー** 6 の後。どの検査を CI で回すか（全検査は手元で約 3 分）、レビューの観点の置き場（`push-review-project-criteria` の未確定事項 1。候補に `REVIEW.md` を足す）をユーザーと決める。
+8. **破棄系（`git restore` / `git clean` / `git checkout -- .` / `git stash drop`）の扱い** 決定 0030 で保留にした。`ask` は auto モードの `claude -p` で効くことを確かめてある。
 
 ## 別の PC で再開するとき
 

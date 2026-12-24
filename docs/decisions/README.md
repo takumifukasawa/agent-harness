@@ -33,6 +33,7 @@
 | [0027](0027-ask-for-branch-delete-and-reset.md) | Claude の settings 断片で `git branch -D` と `git reset --hard` を deny から ask へ移す（force push と `gh repo delete` は deny のまま）。Codex は PreToolUse hook が ask 非対応（実測）なので deny のまま | 採用 | 2026-12-20 |
 | [0028](0028-public-push-gate-in-git-pre-push.md) | 公開リポジトリへの push は、git の pre-push hook で止める（2.15.0） | 採用 | 2026-12-23 |
 | [0029](0029-feature-lanes.md) | 1 機能 = 1 ブランチ = 統括 1 つ、中の実装役は順番に。常駐の親は置かず、大きな要望は計画セッションで機能に分ける。セッションはタスクごとではなく区切りで切る（2.16.0） | 採用 | 2026-12-24 |
+| [0030](0030-stop-gate.md) | 検査を通さないまま終わろうとしたら、Stop hook で差し戻す（プロジェクトごとに有効にする）。force push は hook で止める | 採用 | 2026-12-24 |
 
 配管・ワークフローの個別の決定（配布方式、Windows 対応、再試行の方式 など 11 件）は `../../DESIGN.md` §10 の決定ログにある。新しい決定はここに 1 ファイルずつ足す。
 

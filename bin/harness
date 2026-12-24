@@ -429,6 +429,8 @@ plan() {
     echo -e "adapters/claude/settings.fragment.json\t.harness/adapters/claude.settings.fragment.json\tmanaged"
     # push の前にセキュリティレビューの結果を確かめる PreToolUse hook（決定 0014）
     echo -e "adapters/claude/push-gate.sh\t.harness/scripts/push-gate.sh\tmanaged"
+    # 検査が通っていないまま終わろうとしたら差し戻す Stop hook（既定は無効。決定 0030）
+    echo -e "adapters/claude/stop-gate.sh\t.harness/scripts/stop-gate.sh\tmanaged"
     for r in implementer reviewer; do
       echo -e "docs-template/roles/$r.md\t.claude/agents/$r.md\tgenerated"
     done

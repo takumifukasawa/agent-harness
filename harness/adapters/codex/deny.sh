@@ -117,10 +117,13 @@ judge_git() {
   local sub="$1" t has_D=1 has_d=1 has_f=1; shift
   case "$sub" in
     push)
+      local prev=""
       for t in "$@"; do
+        if [ "$prev" = -o ] || [ "$prev" = --push-option ]; then prev=""; continue; fi
+        prev="$t"
         case "$t" in
-          --force|--force=*|--force-with-lease|--force-with-lease=*|--force-if-includes) ;;
-          --*) continue ;;
+          --force*) ;;          # 省略形（--force-w など）も
+          --*|-o*) continue ;;  # -o は push option（値に f があっても force ではない）
           -*f*) ;;              # -f と、-uf のような短いオプションの連結
           +*) ;;                # refspec の + は force と同じ
           *) continue ;;

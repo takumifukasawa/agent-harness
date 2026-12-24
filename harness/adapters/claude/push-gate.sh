@@ -14,6 +14,7 @@
 # 先端が 1 つでも変われば（コミットを足した、書き換えた）印は効かなくなり、もう一度レビューが要る。
 #
 # 止めるもの（判定できない形は止める側に倒す）:
+#   - force push（--force / -f / --force-with-lease / refspec の +。位置を問わない。2.17.0）
 #   - 印の無い先端を push する push（--stamp と同じコマンドの push は、印が間に合わないので止まる）
 #   - push する範囲のコミットメッセージ・追加行に claude.ai のリンク（セッション・artifact など）がある push
 #     （--stamp もこのときは印を付けない。1.5.0）
@@ -220,7 +221,7 @@ creates_commit() {
 cwd="$(pwd)"
 [ -n "$pcwd" ] && [ -d "$pcwd" ] && cwd="$pcwd"
 n_push=0; n_dry=0; has_commit=1
-targets=""
+targets=""; line_cmd=""
 scan_git() { # $@ = git の後ろの語
   local gdir="$cwd" t sub alias
   while [ $# -gt 0 ]; do
@@ -257,6 +258,24 @@ scan_git() { # $@ = git の後ろの語
   for t in "$@"; do
     case "$t" in --dry-run|-n) n_dry=$((n_dry + 1)); return 0 ;; --*) ;; -*n*) n_dry=$((n_dry + 1)); return 0 ;; esac
   done
+  # force push（2.17.0。決定 0030）。settings の deny は `git push --force*` の前方一致なので、後ろに付けた --force や
+  # refspec の + を拾えない。見分け方は harness/adapters/codex/deny.sh の judge_git と同じ（片方を直したら両方を直す）
+  # 省略形（--force-w など）も拾う。-o の値は見ない。文章として書いただけのもの（grep や echo の引数など）は止めない。
+  local prev=""
+  case "$line_cmd" in grep|rg|echo|printf|gh) ;; *)
+    for t in "$@"; do
+      if [ "$prev" = -o ] || [ "$prev" = --push-option ]; then prev=""; continue; fi
+      prev="$t"
+      case "$t" in
+        --force*) ;;
+        --*|-o*) continue ;;
+        -*f*) ;;
+        +*) ;;
+        *) continue ;;
+      esac
+      deny "agent-harness: push-gate: force push（${t}）は止める（AGENTS.md）。push 済みの履歴を壊すので、承認で通す手段は用意していない。必要なら、理由を利用者に伝えて止まる。"
+    done ;;
+  esac
   # push される ref（1.9.1）。関門は push するものだけを見る（手元の無関係なブランチで止めない）。
   # 「*」= 手元の全部（--all など・push.default=matching・remote.*.push・glob の refspec）、「-」= コミットを上げない（削除だけ）
   local specs="" s remote_seen=0 all=0 del=0
@@ -289,6 +308,7 @@ ${gdir}	${specs# }"
 }
 while IFS= read -r line; do
   set -f; set -- $line; set +f
+  line_cmd="${1:-}"
   while [ $# -gt 0 ]; do
     case "$1" in
       cd|pushd)
