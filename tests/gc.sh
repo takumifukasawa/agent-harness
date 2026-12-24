@@ -893,7 +893,7 @@ scenario "G39: docs/spec/ が無ければクラッシュせず何も言わない
   setup_spec_dir_absent expect_spec_dir_absent
 
 # ---------------------------------------------------------------- 機能ブランチでは handoff の遅れを言わない（決定 0029）
-# 機能ごとの worktree では進捗を計画に書き、handoff.md は main を取り込むときにまとめて直す。途中の
+# 機能ごとの worktree では進捗を計画に書き、handoff.md はマージの直前にまとめて直す。途中の
 # 「計画だけ進んだ」「コミットが積まれた」は正常な状態なので、項目 1 の日数・1b・12 は既定ブランチの上でだけ言う。
 BASE_ENV=""  # run_gc が HARNESS_BASE_BRANCH として渡す（空なら渡さない）
 lane_commits() { # 計画のコミット 1 件 + docs 以外のコミット 10 件を今のブランチに積む
