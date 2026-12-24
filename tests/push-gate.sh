@@ -37,7 +37,7 @@ expect() { # <名前> <deny|allow> [出力に含む正規表現]
     failed=$((failed + 1)); failed_names+=("$1"); echo "FAIL  $1（期待 $2 / 実際 ${got}）"; printf '%s\n' "$OUT" | sed 's/^/      | /'
   fi
 }
-stamp() { (cd "$W" && bash "$GATE" --stamp) >/dev/null 2>&1; }
+stamp() { (cd "$W" && bash "$GATE" --stamp "$@") >/dev/null 2>&1; }
 
 # jq を外した PATH（jq のあるディレクトリには git なども居るので、jq 以外をリンクした置き場を作る）
 NOJQ_BIN="$WORK/nojq-bin"; mkdir -p "$NOJQ_BIN"
@@ -143,7 +143,7 @@ expect "P31: hook の pwd が別の場所でも、payload の cwd のリポジ�
 # ---- 1.5.0: claude.ai のリンク（セッション・artifact）を push させない ----
 # このファイル自体にリンクの文字列を書かない（このリポジトリの push で止まるので、組み立てる）
 HOST="claude.ai"
-stamp_out() { STAMP_OUT="$( (cd "$W" && bash "$GATE" --stamp) 2>&1)"; STAMP_RC=$?; }
+stamp_out() { STAMP_OUT="$( (cd "$W" && bash "$GATE" --stamp "$@") 2>&1)"; STAMP_RC=$?; }
 g -C "$W" checkout -q -B main origin/main 2>/dev/null; g -C "$W" reset -q --hard origin/main
 for b in $(g -C "$W" for-each-ref --format='%(refname:short)' refs/heads | grep -v '^main$'); do g -C "$W" branch -q -D "$b"; done
 printf 'h\n' >>"$W/a.sh" && g -C "$W" commit -q -am "feat: x
@@ -208,10 +208,10 @@ run_gate "git push origin --delete wt";    expect "P51: 削除だけの push は
 
 printf 'See https://%s/code/artifact/0a1b2c3d-9f\n' "$HOST" >"$WORK/wt/n2.md" && g -C "$WORK/wt" add n2.md && g -C "$WORK/wt" commit -q -m "wt: link"
 printf 'j\n' >>"$W/a.sh" && g -C "$W" commit -q -am j
-stamp_out
+stamp_out --all
 [ "$STAMP_RC" -ne 0 ] && printf '%s' "$STAMP_OUT" | grep -q '印を付けた:' && printf '%s' "$STAMP_OUT" | grep -q '印を付けなかった.*' \
   && printf '%s' "$STAMP_OUT" | grep -q 'artifact/0a1b2c3d-9f' \
-  && { passed=$((passed + 1)); echo "PASS  P52: 別のブランチにリンクがあっても、--stamp はリンクの無い先端に印を付け、付けなかった先端を言う"; } \
+  && { passed=$((passed + 1)); echo "PASS  P52: 別のブランチにリンクがあっても、--stamp --all はリンクの無い先端に印を付け、付けなかった先端を言う"; } \
   || { failed=$((failed + 1)); failed_names+=("P52"); echo "FAIL  P52"; printf '%s\n' "$STAMP_OUT" | sed 's/^/      | /'; }
 run_gate "git push origin main";           expect "P53: 別のブランチのリンクでは、今のブランチの push を止めない（2026-11-25 の実例）" allow
 printf '%s\t%s\n' "$(g -C "$W" rev-parse wt)" now >>"$W/.git/harness-push-reviewed"
@@ -243,6 +243,26 @@ run_gate "git push --follow-tags origin main"; expect "P62: --follow-tags は fo
 run_gate "git push -o foo -ofoo origin main";  expect "P63: -o の値の f は force とみなさない" allow
 run_gate 'grep -rn "git push --force" harness/'; expect "P64: 文章として書いただけの force push は止めない（grep）" allow
 run_gate 'echo "do not git push -f" >> notes.md'; expect "P65: 文章として書いただけの force push は止めない（echo）" allow
+
+# P66〜（2.17.1）: --stamp が印を付けるのは、今のブランチか名指しした ref だけ（レビューしていない別のブランチに付けない）
+g -C "$W" branch -q -D side2 2>/dev/null
+g -C "$W" checkout -q -b side2 origin/main && printf 's\n' >>"$W/a.sh" && g -C "$W" commit -q -am side2 && g -C "$W" checkout -q main
+printf 'm\n' >>"$W/a.sh" && g -C "$W" commit -q -am m
+stamp
+run_gate "git push origin main";           expect "P66: 引数の無い --stamp は今のブランチに印を付ける" allow
+run_gate "git push origin side2";          expect "P67: 引数の無い --stamp は別のブランチに印を付けない。止めた文は名指しの --stamp を言う" deny 'まだレビューされていない.*--stamp side2 で'
+run_gate "git push --all origin";          expect "P68: --all の push を止めた文は --stamp --all を言う" deny 'tags HEAD --not --remotes.*push-gate.sh --stamp --all で'
+before="$(wc -l <"$W/.git/harness-push-reviewed")"
+stamp_out side2 no-such-ref; rc1=$STAMP_RC; stamp_out --al; rc2=$STAMP_RC
+if [ "$rc1" -ne 0 ] && [ "$rc2" -ne 0 ] && [ "$before" = "$(wc -l <"$W/.git/harness-push-reviewed")" ]; then
+  passed=$((passed + 1)); echo "PASS  P69: 見つからない ref や知らない引数があれば、1 つも印を付けずに失敗する"
+else failed=$((failed + 1)); failed_names+=("P69"); echo "FAIL  P69（rc=$rc1/${rc2}）"; fi
+stamp side2
+run_gate "git push origin side2";          expect "P70: 名指しした --stamp はそのブランチに印を付ける" allow
+g -C "$W" checkout -q side2 && printf 't\n' >>"$W/a.sh" && g -C "$W" commit -q -am t && g -C "$W" checkout -q main
+g -C "$W" branch -q -D wt 2>/dev/null || { g -C "$W" worktree remove --force "$WORK/wt" && g -C "$W" branch -q -D wt; }
+stamp --all
+run_gate "git push --all origin";          expect "P71: --stamp --all は手元の全部に印を付ける" allow
 
 echo
 echo "tests/push-gate.sh: pass=$passed fail=$failed"

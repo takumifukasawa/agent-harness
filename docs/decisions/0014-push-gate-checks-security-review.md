@@ -13,7 +13,7 @@ Claude Code の security-guidance プラグインは、`git commit` のたびに
 ## 採用案
 
 1. **レビューは push 1 回につき 1 回。** commit ごとにはしない。push を頼まれたら、push していない範囲（`git log --branches --not --remotes`）をまとめてセキュリティの観点でレビューする。プラグインの commit ごとのレビューは、ユーザーの PC の設定（`~/.claude/settings.json` の `env.ENABLE_COMMIT_REVIEW=0`）で止める。
-2. **問題なしなら印を付けて push する。** `bash .harness/scripts/push-gate.sh --stamp` が、push していないコミットを持つブランチ・タグの先端を `.git/harness-push-reviewed`（git の中。コミットされない）に記録する。
+2. **問題なしなら印を付けて push する。** `bash .harness/scripts/push-gate.sh --stamp` が、push する先端（2.17.1 から。引数が無ければ今のブランチ）を `.git/harness-push-reviewed`（git の中。コミットされない）に記録する。
 3. **問題があれば直し、push していないコミットを書き換えてからレビューし直す。** 上流に乗ったものは書き換えないので force push は要らない。`AGENTS.md` の「やらないこと」を「push 済みの履歴の書き換え」に改め、push していないコミットの書き換えは指示なしでよいとした。
 4. **Claude Code の PreToolUse hook（`harness/adapters/claude/push-gate.sh`）が、印の無い push を止める。** push していないコミットを持つ先端がすべて印に載っていれば通す。先端が 1 つでも変われば（コミットを足した、書き換えた）印は効かなくなる。
 
@@ -65,3 +65,9 @@ push 先は `cd` / `pushd` / `git -C` を追って決める。HEAD だけでな�
 
 - **採用**: 上の「止めても人は `! git push` で通せる」を取り下げる。エラー文からも外した。エージェントがこの案内を利用者にして、公開リポジトリへ検査なしの push が通った。`!` やターミナルからの push のうち公開リポジトリへのものは、git の pre-push hook が見る（[決定 0028](0028-public-push-gate-in-git-pre-push.md)）。この関門の役割（エージェントの push の前にレビューの印を求める）は変えない。
 - **影響**: 判定できない形で止まったら、エラー文のとおり素の `git push` に書き直す。claude.ai のリンクを本当に公開したいときは、利用者が自分で判断して `--no-verify` を付けて打つ。エージェントからは勧めない。
+
+## 追補（2026-12-24、2.17.1）: 印を付けるのは push するものだけ
+
+- **採用**: `--stamp` は今のブランチの先端だけに印を付ける。別のものは `--stamp <ref>...` で名指しし、手元の全部は `--stamp --all` で付ける。1.9.1 で関門は push するものだけを見るようにしたが、`--stamp` は手元の全部に付けるままだった。2.17.0 の push で、レビューしていない古いブランチ 5 本に印が付いて見つかった。
+- **落選**: 引数を必須にする。push はほとんどが今のブランチなので、毎回書かせても防げるものが増えない。
+- **落選**: 印の形式を変えて以前の印を無効にする。導入先のレビュー済みで push 前のものまでやり直しになる。

@@ -1,6 +1,6 @@
 # handoff — 現在地
 
-最終更新: 2026-12-24（2.16.0 は push 済み。2.17.0 を main にマージした。push したかは `git status -sb` で確かめる）
+最終更新: 2026-12-24（2.17.0 は push 済み。2.17.1 を `fix/stamp-scope` で作った。main に入ったか・push したかは `git log` と `git status -sb` で確かめる）
 
 ## いま何をしているか（1〜3 行）
 
@@ -14,8 +14,8 @@
 
 | 項目 | 状態 | 出典 |
 |---|---|---|
-| ブランチ | `main`（2.17.0）。origin との差は出典のコマンドで確かめる | `git status -sb` |
-| VERSION | 2.17.0 | `VERSION`, `CHANGELOG.md` |
+| ブランチ | `main`（2.17.1）。origin との差は出典のコマンドで確かめる | `git status -sb` |
+| VERSION | 2.17.1 | `VERSION`, `CHANGELOG.md` |
 | 検査 | 全件 pass が期待値。リリース前は `--full` | `bash .harness/bin/harness check --full` |
 | `harness doctor` | FAIL 0 が期待値 | `bash .harness/bin/harness doctor` |
 | 導入コピーの drift | なし | `bash .harness/bin/harness status` |

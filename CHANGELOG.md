@@ -3,6 +3,14 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.17.1] - 2026-12-24
+
+- 修正（Claude Code の push の関門）: **`push-gate.sh --stamp` が、レビューしていない別のブランチにもレビュー済みの印を付けていた。** 印を付けるのを今のブランチだけにした。別のブランチやタグを push するときは `--stamp <名前>...`、`git push --all` / `--tags` などのときは `--stamp --all` と書く。関門が push を止めたときの文は、push しようとしたものに合わせたコマンドを出す。
+- 回帰: `tests/push-gate.sh` P66〜P71。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。
+  2. 以前のバージョンで付いた印は残る。気になるなら `.git/harness-push-reviewed` を消す（まだ push していないものは、もう一度レビューして印を付ける）。
+
 ## [2.17.0] - 2026-12-24
 
 - 追加（Claude Code）: **検査を通さないまま終わろうとしたら差し戻す Stop hook**（`.harness/scripts/stop-gate.sh`。[決定 0030](docs/decisions/0030-stop-gate.md)）。既定は無効で、`.harness/checks.sh` の先頭に `STOP_CHECK=always` を書いたプロジェクトだけで働く。hook は検査を回さず、今の中身で `harness check` が通った記録があるかだけを見る。質問だけの turn、`docs/` だけの変更、subagent や検査が裏で動いている間は差し戻さない。3 回差し戻しても通らなければ、利用者に伝えて通す。
