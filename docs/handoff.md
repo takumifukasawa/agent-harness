@@ -1,6 +1,6 @@
 # handoff — 現在地
 
-最終更新: 2026-12-26（2.17.1 まで `main` に入れて push 済み。その後は docs だけの変更）
+最終更新: 2026-12-26（2.17.1 まで push 済み。2.17.2 は `main` に入れたが未 push）
 
 ## いま何をしているか（1〜3 行）
 
@@ -16,8 +16,8 @@
 
 | 項目 | 状態 | 出典 |
 |---|---|---|
-| ブランチ | `main`（2.17.1）。origin との差は出典のコマンドで確かめる | `git status -sb` |
-| VERSION | 2.17.1 | `VERSION`, `CHANGELOG.md` |
+| ブランチ | `main`（2.17.2）。origin との差は出典のコマンドで確かめる | `git status -sb` |
+| VERSION | 2.17.2 | `VERSION`, `CHANGELOG.md` |
 | 検査 | 全件 pass が期待値。リリース前は `--full` | `bash .harness/bin/harness check --full` |
 | `harness doctor` | FAIL 0 が期待値 | `bash .harness/bin/harness doctor` |
 | 導入コピーの drift | なし | `bash .harness/bin/harness status` |
@@ -27,9 +27,9 @@
 
 ## NEXT（依存順。順序制約があれば明記）
 
-1. **指示のやりとりを減らす手順を導入先 1 つで試す** 答えや目視を待つタスクを飛ばして、待ちに左右されないタスクを先に進める手順。承認だけの返事の割合が減ったら `task-orchestrate` に入れる。そのとき、`harness/skills/task-orchestrate/SKILL.md` の「1 件ずつユーザーに確認する。まとめて聞かない」（§1 の 3）と「承認待ちのレーンがあるうちは次の機能を始めない」との食い違いを決める。結果しだいで 6〜8 の順番も見直す。 続ける仕組みは自作せず、Claude Code の `/goal`（<https://code.claude.com/docs/en/goal.md>、2026-12-26 確認）を使う。タスクごとに `/goal` を付けて送るのは導入先のアプリの仕事で、向こうの session に依頼済み（結果待ち）。ハーネスが持つのは、検査できる完了条件の書き方と検査だけ。
+1. **指示のやりとりを減らす手順を導入先 1 つで試す** 答えや目視を待つタスクを飛ばして、待ちに左右されないタスクを先に進める手順。承認だけの返事の割合が減ったら `task-orchestrate` に入れる。そのとき、`harness/skills/task-orchestrate/SKILL.md` の「1 件ずつユーザーに確認する。まとめて聞かない」（§1 の 3）と「承認待ちのレーンがあるうちは次の機能を始めない」との食い違いを決める。結果しだいで 6〜8 の順番も見直す。 続ける仕組みは自作せず、Claude Code の `/goal`（<https://code.claude.com/docs/en/goal.md>、2026-12-26 確認）を使う。タスクごとに `/goal` を付けて送るのは導入先のアプリの仕事で、導入先 1 つに入った（2026-12-26。設定は既定オフ）。ハーネスが持つのは、検査できる完了条件の書き方と検査だけ。
    - 実測（2026-12-26、Claude Code 2.1.358、使い捨てリポジトリ）: `claude -p` の stream-json 入力でも `/goal` は続き、Stop hook の関門（決定 0030）とも一緒に動いた。`/goal` の続行では差し戻しの回数が数え直されないので、検査を回さないまま 3 回差し戻すと 1 回は通し、次の変更からまた差し戻す。通した時点で終わると未検査のまま残りうるので、完了条件に「`harness check` が通った出力を示す」と書く。`/goal` の判定は会話しか見ない。
-   - 結果が届いたら決めること: 完了条件の書き方をどこに書くか、関門の数え方を直すか、導入先で `STOP_CHECK=always` を勧めるか。
+   - 決めたこと（2026-12-26）: 完了条件の書き方は `task-orchestrate` と計画のひな形に書いた（2.17.2）。関門の数え方は直さない（決定 0030 の追補）。同じ導入先で `STOP_CHECK=always` を有効にした。次は、承認だけの返事の割合と、差し戻しが見つけた抜けの数を 1〜2 週間後に数える。
 2. **render-riff からの返事を待つ** 2.13.0（spec 単位の既知の失敗、`HARNESS_CHECK_RELATED_FILES`）と 2.14.0（ask）を通知済み。向こうが `harness update` して試した結果、手直しの要望が来たら対応する。
 3. **Codex の ask を見直す条件を見張る** Codex の PreToolUse hook が `permissionDecision: "ask"` に対応したら、`harness/adapters/codex/deny.sh` の `reset --hard` と `branch -D` を ask に揃える（決定 0027 のやり直す条件 a）。
 4. **2026-10-07 時点からの持ち越し（未確認）** 0.10.1 の実機確認（implementer が `CLAUDE_CODE_SUBAGENT_MODEL` で走るか）、統括の既定モデル方針の書き戻し、dogfood で見つかった 2 つの想定外（`DESIGN.md` §11）。その後のリリースで片付いたかは確かめていない。着手前に決定 0011・`DESIGN.md` §11 と照らす。

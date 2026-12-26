@@ -3,6 +3,13 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.17.2] - 2026-12-26
+
+- 変更（`task-orchestrate`・計画のひな形）: **受け入れ条件に、人の確認や返事を待つ条件を書かない**と明記した。完了条件を満たすまで続ける仕組み（Claude Code の `/goal`）に渡すと、満たせない条件で打ち切りまで空回りする（2026-12-26 に実測）。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。
+  2. `docs/plans/README.md` は seed なので上書きされない。使うなら「受け入れ条件」の下のコメントを、このバージョンの雛形（`harness/docs-template/plans/README.md`）から写す。
+
 ## [2.17.1] - 2026-12-24
 
 - 修正（Claude Code の push の関門）: **`push-gate.sh --stamp` が、レビューしていない別のブランチにもレビュー済みの印を付けていた。** 印を付けるのを今のブランチだけにした。別のブランチやタグを push するときは `--stamp <名前>...`、`git push --all` / `--tags` などのときは `--stamp --all` と書く。関門が push を止めたときの文は、push しようとしたものに合わせたコマンドを出す。
