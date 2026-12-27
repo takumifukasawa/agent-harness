@@ -70,9 +70,11 @@
 
 ## 5. 動かす手段ごとの注意
 
-**CLI（Orca の場合。2026-12-27 に手順書とヘルプで確認。実際には未実行）**
+**CLI（Orca の場合。2026-12-27 に 1.4.321 で確認。worker の起動から報告までは未実行）**
 - 統括は、既定ブランチの main checkout の workspace で開いた会話にする。別の worktree の中なら、始める前にユーザーに開き直してもらう。
-- `worker-start --worktree new-child --base-branch <既定ブランチ> --name <短い名前> --agent <agent>`。worktree は自分で切らない。
+- `worker-start --worktree new-child --base-branch <既定ブランチ> --name <短い名前> --agent <agent>`。worktree は自分で切らない。`--base-branch` を省くと、リモートの既定ブランチから切られる。
+- **チャット形式の会話は、手動の承認で始まる**（`.claude/settings.json` の `defaultMode: "auto"` は効かなかった）。始める前に、統括の会話の承認モードをユーザーに確かめる。最初の worker が承認待ちで止まったら、残りを始めずにユーザーに伝える。
+- 起動が `agent_session_operation_unknown` で終わったら、返ってきた `--retry-launch` の ID で 1 回だけやり直す。だめなら `orca terminal create` で普通の端末が開くかを見る。それも時間切れなら Orca 側の問題なので、ユーザーに伝えて止まる。
 - Task の `--deps` は使わない（worker が終わった時点で次が始まり、取り込みを待たない）。順番は §2 で決める。
 - 戻り値の 5 項目を `worker_done` の本文に書かせる。やり直しは `send --to dispatch:<id>`。`--model` は、分解案で了承されたときだけ付ける。
 - 動いているかは `orchestration worker-show` で見る。
