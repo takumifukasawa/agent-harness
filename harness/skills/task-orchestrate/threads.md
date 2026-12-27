@@ -70,11 +70,12 @@
 
 ## 5. 動かす手段ごとの注意
 
-**CLI（Orca の場合。2026-12-27 に 1.4.321 で確認。worker の起動から報告までは未実行）**
+**CLI（Orca の場合。2026-12-27 に 1.4.321 で確認。下の「チャットで始める」形は 1 件ずつなら取り込みまで通った。`worker-start` は未確認）**
 - 統括は、既定ブランチの main checkout の workspace で開いた会話にする。別の worktree の中なら、始める前にユーザーに開き直してもらう。
 - `worker-start --worktree new-child --base-branch <既定ブランチ> --name <短い名前> --agent <agent>`。worktree は自分で切らない。`--base-branch` を省くと、リモートの既定ブランチから切られる。
-- **チャット形式の会話は、手動の承認で始まる**（`.claude/settings.json` の `defaultMode: "auto"` は効かなかった）。始める前に、統括の会話の承認モードをユーザーに確かめる。最初の worker が承認待ちで止まったら、残りを始めずにユーザーに伝える。
-- 起動が `agent_session_operation_unknown` で終わったら、返ってきた `--retry-launch` の ID で 1 回だけやり直す。だめなら `orca terminal create` で普通の端末が開くかを見る。それも時間切れなら Orca 側の問題なので、ユーザーに伝えて止まる。
+- **承認モードは会話を始めたときに決まる**。プロジェクトの `.claude/settings.json` の `defaultMode: "auto"` は効かず、利用者全体の設定に書いた後に始めた会話では承認が出なかった。開いている会話は変わらない。利用者全体の設定は全プロジェクトに効くので、変えるかはユーザーが決める。最初の worker が承認待ちで止まったら、残りを始めずにユーザーに伝える。
+- 起動が `agent_session_operation_unknown` で終わったら、返ってきた `--retry-launch` の ID で 1 回だけやり直す。だめなら `orca terminal create` で普通の端末が開くかを見る。それも時間切れなら Orca が端末を開けない状態なので、チャットで始める。
+- **チャットで始める**（端末が要らない）: worktree は subagent の場合と同じ手順で自分で切り、`orca agent launch --agent claude --surface chat --worktree path:<worktree> --prompt <依頼>`。終わったかは `agent show <ID>` の `state`、報告は `agent read <ID>`、やり直しは `agent send <ID>` で送り、`agent wait <request-id>` で待つ（`wait` は最初の依頼には使えない）。
 - Task の `--deps` は使わない（worker が終わった時点で次が始まり、取り込みを待たない）。順番は §2 で決める。
 - 戻り値の 5 項目を `worker_done` の本文に書かせる。やり直しは `send --to dispatch:<id>`。`--model` は、分解案で了承されたときだけ付ける。
 - 動いているかは `orchestration worker-show` で見る。
