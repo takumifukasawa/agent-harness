@@ -1,8 +1,8 @@
 {
-  "harness_version": "2.20.0",
+  "harness_version": "2.21.0",
   "source": "https://github.com/takumifukasawa/agent-harness.git",
   "source_ref": "",
-  "source_commit": "31f5780a606c9e23a4c76f8b4b9b2e2f82170a99",
+  "source_commit": "e642b8bb2fe67c8c1c906dbd999589cd0c5120d4",
   "installed_at": "2026-12-27",
   "agents": "claude,codex",
   "files": [
@@ -27,10 +27,10 @@
     {"path":".claude/skills/session-catchup/SKILL.md","src":"skills/session-catchup/SKILL.md","ownership":"managed","sha256":"101cc8bb545f10b29608bc5e5ddfbeb5a353abf3","source_sha256":""},
     {"path":".agents/skills/session-handoff/SKILL.md","src":"skills/session-handoff/SKILL.md","ownership":"managed","sha256":"29bd402f3fa0d2ca241f7a73eee66f490a0436bb","source_sha256":""},
     {"path":".claude/skills/session-handoff/SKILL.md","src":"skills/session-handoff/SKILL.md","ownership":"managed","sha256":"29bd402f3fa0d2ca241f7a73eee66f490a0436bb","source_sha256":""},
-    {"path":".agents/skills/task-orchestrate/SKILL.md","src":"skills/task-orchestrate/SKILL.md","ownership":"managed","sha256":"febdf6fd341d7e9e536c13d869e1fcdafa1be497","source_sha256":""},
-    {"path":".claude/skills/task-orchestrate/SKILL.md","src":"skills/task-orchestrate/SKILL.md","ownership":"managed","sha256":"febdf6fd341d7e9e536c13d869e1fcdafa1be497","source_sha256":""},
-    {"path":".agents/skills/task-orchestrate/threads.md","src":"skills/task-orchestrate/threads.md","ownership":"managed","sha256":"9022916cd801c50f5ea37b6f7c41dcebc4c80fda","source_sha256":""},
-    {"path":".claude/skills/task-orchestrate/threads.md","src":"skills/task-orchestrate/threads.md","ownership":"managed","sha256":"9022916cd801c50f5ea37b6f7c41dcebc4c80fda","source_sha256":""},
+    {"path":".agents/skills/task-orchestrate/SKILL.md","src":"skills/task-orchestrate/SKILL.md","ownership":"managed","sha256":"21fc4640b338254978d0b5428c376a8d95202346","source_sha256":""},
+    {"path":".claude/skills/task-orchestrate/SKILL.md","src":"skills/task-orchestrate/SKILL.md","ownership":"managed","sha256":"21fc4640b338254978d0b5428c376a8d95202346","source_sha256":""},
+    {"path":".agents/skills/task-orchestrate/threads.md","src":"skills/task-orchestrate/threads.md","ownership":"managed","sha256":"ba6ce5a27456bfe4fe86f389ca8cd1fbbf0e432a","source_sha256":""},
+    {"path":".claude/skills/task-orchestrate/threads.md","src":"skills/task-orchestrate/threads.md","ownership":"managed","sha256":"ba6ce5a27456bfe4fe86f389ca8cd1fbbf0e432a","source_sha256":""},
     {"path":"docs/README.md","src":"docs-template/README.md","ownership":"seed","sha256":"-","source_sha256":"-"},
     {"path":"docs/architecture.md","src":"docs-template/architecture.md","ownership":"seed","sha256":"-","source_sha256":"-"},
     {"path":"docs/decisions/README.md","src":"docs-template/decisions/README.md","ownership":"seed","sha256":"-","source_sha256":"-"},
@@ -45,7 +45,7 @@
     {"path":"docs/rules/README.md","src":"docs-template/rules/README.md","ownership":"seed","sha256":"-","source_sha256":"-"},
     {"path":"docs/spec/README.md","src":"docs-template/spec/README.md","ownership":"seed","sha256":"-","source_sha256":"-"},
     {"path":"docs/tech-debt.md","src":"docs-template/tech-debt.md","ownership":"seed","sha256":"-","source_sha256":"-"},
-    {"path":"AGENTS.md","src":"AGENTS.core.md","ownership":"merge","sha256":"a9a07de74009d135b47756037b842cebad7b458e","source_sha256":"-"},
+    {"path":"AGENTS.md","src":"AGENTS.core.md","ownership":"merge","sha256":"901669c9934c224b5d7dd72077f5a08ced03e100","source_sha256":"-"},
     {"path":"CLAUDE.md","src":"adapters/claude/CLAUDE.md.template","ownership":"managed","sha256":"fcaf5d8406e36b729c4fb77c017027bc2d5eab1e","source_sha256":""},
     {"path":".harness/adapters/claude.settings.fragment.json","src":"adapters/claude/settings.fragment.json","ownership":"managed","sha256":"42eda135e1057bc604bd6c003d7cbbabf03e6869","source_sha256":""},
     {"path":".harness/scripts/push-gate.sh","src":"adapters/claude/push-gate.sh","ownership":"managed","sha256":"01f642848b5e2e2d3fc135d4ce9d78bf5d762383","source_sha256":""},
@@ -55,7 +55,7 @@
     {"path":".agents/skills/role-implementer/SKILL.md","src":"docs-template/roles/implementer.md","ownership":"generated","sha256":"025dc60d4d54d8978ab9681a38e3ff5a3a455cbe","source_sha256":"edb65d39dd01be2067dab46f9db3581e6f27e277"},
     {"path":".agents/skills/role-reviewer/SKILL.md","src":"docs-template/roles/reviewer.md","ownership":"generated","sha256":"1f04fccf63a85c1b84e9f612ac33151dd3b396dd","source_sha256":"b92bacf05400d00e339275543c38c3ef422bc6e8"},
     {"path":".codex/hooks.json","src":"adapters/codex/hooks.json","ownership":"managed","sha256":"10b8dbcce8e28479b0294237b90228d82135fd37","source_sha256":""},
-    {"path":".harness/scripts/codex-deny.sh","src":"adapters/codex/deny.sh","ownership":"managed","sha256":"8281be9d5783ddc6c72ab708613489dceb14db75","source_sha256":""},
+    {"path":".harness/scripts/codex-deny.sh","src":"adapters/codex/deny.sh","ownership":"managed","sha256":"20f137e2e420b60c3655a35c08cb4e7bf66ea305","source_sha256":""},
     {"path":".githooks/pre-commit","src":"@pre-commit","ownership":"seed","sha256":"-","source_sha256":"-"},
     {"path":".githooks/pre-push","src":"@pre-push","ownership":"seed","sha256":"-","source_sha256":"-"}
   ]

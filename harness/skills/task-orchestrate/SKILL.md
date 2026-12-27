@@ -226,7 +226,7 @@ report_path: .harness/state/reports/T03.md（コミットしない。.harness/st
    3. `.harness/state/` の未確定事項を docs へ写す（state は worktree と一緒に消える）。直さないと決めた指摘は `docs/tech-debt.md` に書く。
    4. ここまでをコミットしてから、1 で取り込んだなら `--full`、取り込んでいなければ `--fast` を回す（マージする中身そのものを検査するため）。
    5. マージする（PR か、main checkout でのマージ。プロジェクトの流儀に従う）。main checkout に未コミットの変更があれば、動かさずにユーザーに返す。push はユーザーの指示を受けてから。
-   6. worktree とブランチを消してよいことをユーザーに伝える。
+   6. 機能ブランチと worktree を片付ける。統括がその worktree の中にいるなら自分では消せないので、main checkout のセッションで消せる状態だとユーザーに伝える（消すときは `git worktree remove` と `git branch -d`）。
 
 ## 4. セッションを切るところと、終えるとき
 
