@@ -3,6 +3,11 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.26.0] - 2026-12-27
+
+- 変更（`task-orchestrate`。試用中のスレッドの手順）: **分解案を書くための調査は、裏の subagent に任せる**（[決定 0031](docs/decisions/0031-threads-from-main-session.md) の 12）。統括は受けたことをすぐ返し、報告が届いたら分解案を出す。調査は同時に 3 体までで、実装役の上限には数えない。
+- **プロジェクト側で必要な作業**: `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。
+
 ## [2.25.0] - 2026-12-27
 
 - 変更（`task-orchestrate`。試用中のスレッドの手順）: **統括は、ユーザーの次の指示をすぐ受けられる状態でいる**（[決定 0031](docs/decisions/0031-threads-from-main-session.md) の 11）。準備の調べものは分解案を書ける範囲までにし、再現や原因の特定はタスクに回す。数分かかる検査は裏で回す。
