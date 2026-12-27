@@ -15,11 +15,11 @@
       "_test_scope_doc": "任意。このタスクが変える範囲（paths: パスのグロブ。* は / もまたぐ、末尾 / はその下全部、**/ は 0 段にも合う）と、それを確かめる検査（tests: テストのパスか checks.sh の表示名。任意）。orchestrator がタスク分解で書く。harness task start <id> [--worktree <dir>] がタスクを走らせる作業ツリーの .harness/state/task-scope.json に写し、harness check --since が検査に HARNESS_TASK_SCOPE で渡して、paths の外の変更を WARN で言う（docs/spec/task-test-scope.md）。使わないならキーごと消す。",
       "depends_on": [],
       "thread": null,
-      "_thread_doc": "スレッドで進めるときだけ書く（task-orchestrate の「スレッドで進める」）。{\"worktree\": \"<パス>\", \"branch\": \"<ブランチ>\", \"id\": \"<session か worker の ID>\"}。再開するときに、どの worktree を見るかがこれで分かる。",
+      "_thread_doc": "スレッドで進めるときだけ書く（task-orchestrate の threads.md）。{\"worktree\": \"<パス>\", \"branch\": \"<ブランチ>\", \"id\": \"<session か worker の ID>\"}。再開するときに、どの worktree を見るかがこれで分かる。",
       "retry_count": 0,
       "_retry_count_doc": "スレッドで進めるときのやり直しの回数。機能レーンでは progress.json の retry_count を使う。",
       "start_commit": null,
-      "_start_commit_doc": "タスクを始めたときの git rev-parse HEAD。orchestrator が in_progress にするときに書き、再試行でも変えない。実装役と orchestrator の harness check --since に渡す（タスクの分だけを検査する。1.11.0）。",
+      "_start_commit_doc": "タスクを始めたときの git rev-parse HEAD。orchestrator が in_progress にするときに書き、再試行でも変えない。スレッドでは使わない（検査は --since auto）。実装役と orchestrator の harness check --since に渡す（タスクの分だけを検査する。1.11.0）。",
       "model": "inherit",
       "_model_doc": "そのエージェントで有効なモデル名を書く（Claude: opus / sonnet / inherit。Codex: codex exec --model に渡す名前、または inherit）。inherit は「起動時に指定しない」の意味で、Claude Code ではサブエージェント既定（CLAUDE_CODE_SUBAGENT_MODEL）になる。設計余地あり → 上位、定型 → 下位。Claude / Codex とも同じ粒度で指定できる。",
       "result": {
