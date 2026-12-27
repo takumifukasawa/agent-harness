@@ -161,9 +161,10 @@ ok_or_fail "A6: 止める設定と linked worktree では何もしない"
 au "$P" check --force            # 9.9.2 を見て checked_at を今にする
 push_version 9.9.3 marker-v993
 au "$P" check
-printf '%s' "$OUT" | grep -q '9.9.3' && errors+=("間隔の内なのに fetch した")
+# 版の前後まで固定の文字列で見る（正規表現の 9.9.3 は、出力の中のコミットのハッシュに偶然合うことがある）
+printf '%s' "$OUT" | grep -qF '新版 9.9.3（' && errors+=("間隔の内なのに fetch した")
 OUT="$(cd "$P" && HARNESS_AUTOUPDATE_INTERVAL=0 bash .harness/bin/harness autoupdate check 2>&1)"
-printf '%s' "$OUT" | grep -q '9.9.3' || errors+=("間隔を過ぎたのに fetch しなかった: $OUT")
+printf '%s' "$OUT" | grep -qF '新版 9.9.3（' || errors+=("間隔を過ぎたのに fetch しなかった: $OUT")
 ok_or_fail "A7: 確認は間引く"
 
 # A8
