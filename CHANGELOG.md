@@ -3,6 +3,11 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.30.0] - 2026-12-28
+
+- 追加（`harness check`）: **`checks.sh` の検査に `related-on-delete` を付けられる**（[決定 0033](docs/decisions/0033-related-on-delete.md)）。`related` を書いた検査は、ファイルを 1 つでも消した差分では本来のコマンド（全件）に戻る。これを付けた検査は `related` のまま回る。消したファイルは `HARNESS_CHECK_DELETED_FILES`（1 行 1 つ）で検査に渡る。付けない検査の動きは変わらない。
+- **プロジェクト側で必要な作業**: `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。対象を import に頼らず自分で選ぶ重い検査（e2e など）があれば、2.30.0 に上げた後で `related "<コマンド>" related-on-delete "<表示名>" "<コマンド>"` と書く。古いバージョンの `check.sh` はこの語を表示名と読み違えて検査を落とすので、先に書かない。
+
 ## [2.29.0] - 2026-12-28
 
 - 追加（共通ルール・`task-orchestrate`）: **始める前に聞くかどうかの基準**（[決定 0031](docs/decisions/0031-threads-from-main-session.md) の 14）。作るものが 1 つに決まるならすぐ始める。解釈によって使い方が変わるなら、推奨案付きの質問を 3 つまで 1 回で聞き、決まっている部分は先に始める。「相談から」「おまかせで」と書けば、利用者が選べる。
