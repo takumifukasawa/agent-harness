@@ -3,7 +3,7 @@
 # git が呼ぶので、エージェントの push だけでなく、ターミナルや Claude Code の `!` からの push でも動く。
 #
 # push 先が公開リポジトリか、公開状態を確認できないときだけ、次の 2 つを求める。どちらかが欠ければ push を止める。
-#   1. push する範囲（内容・コミットメッセージ・ファイル名・ref 名・注釈付きタグの文）に、秘密情報と登録済みの語が無い。
+#   1. push する範囲（内容・コミットメッセージ・ファイル名・ref 名・注釈付きタグの文）に、秘密情報、登録済みの語、自分の非公開リポジトリの名前が無い。
 #      検査は leak-audit スキルの scan.py と gitleaks。無ければ検査できないので止める
 #   2. 未登録の固有名詞の候補を人が確認した記録が、push する先端（かその子孫）にある。記録の付け方:
 #        bash .harness/scripts/pre-push.sh --reviewed [<ref>...]     （省くと HEAD）
@@ -144,6 +144,31 @@ terms=""
 for p in "$root/.public-check.local" "$main/.public-check.local"; do
   if [ -f "$p" ]; then terms="$p"; break; fi
 done
+local_terms="$terms"
+
+# 自分の非公開リポジトリの名前（決定 0032）。手で登録しなくても止まるように、gh で 1 日 1 回集めて .git の中に置く。
+# gh が無い・失敗したときは前回の一覧を使い、それも無ければ注意だけ出して続ける（gh の無い PC で push できなくなるため）。
+names="$(git rev-parse --git-common-dir)/harness-private-names"
+if [ -z "$(find "$names" -mmin -1440 2>/dev/null)" ] && command -v gh >/dev/null 2>&1; then
+  if got="$(GH_PROMPT_DISABLED=1 gh repo list --visibility private --limit 1000 --json name -q '.[].name' </dev/null 2>/dev/null)"; then
+    printf '%s\n' "$got" >"$names.$$" && mv -f "$names.$$" "$names"
+  fi
+fi
+work="$(mktemp -d)" || exit 1
+trap 'rm -rf "$work"' EXIT
+if [ -s "$names" ]; then
+  kn=/dev/null
+  for p in "$root/.public-check.known" "$main/.public-check.known"; do
+    if [ -f "$p" ]; then kn="$p"; break; fi
+  done
+  [ -z "$terms" ] || { cat "$terms"; echo; } >"$work/terms"
+  # 公開してよいと確認済みの名前と 2 文字以下は除く。区切り（- _ .）は空白や区切り無しでも当て、英数字の途中には当てない
+  # NR==FNR は使わない（1 つ目のファイルが空だと、2 つ目を 1 つ目と取り違えて何も登録しない）
+  awk 'FILENAME == ARGV[1] { sub(/\r$/, ""); k[tolower($0)] = 1; next }
+    { sub(/\r$/, "") } length($0) > 2 && !(tolower($0) in k) {
+      gsub(/[-_.]+/, "[-_. ]?"); print "(?<![A-Za-z0-9])" $0 "(?![A-Za-z0-9])" }' "$kn" "$names" >>"$work/terms"
+  terms="$work/terms"
+fi
 
 scan() { # scan.py の引数
   if [ -n "$terms" ]; then set -- --terms "$terms" "$@"; fi
@@ -188,7 +213,7 @@ done <<EOF3
 $pushes
 EOF3
 
-[ -n "$terms" ] || say "agent-harness: 注意: 登録済みの語の一覧（.public-check.local）が無いので、固有名詞は検査していない。"
+[ -s "$names" ] || [ -n "$local_terms" ] || say "agent-harness: 注意: 非公開リポジトリの名前を集められず（gh が無いか、ログインしていない）、登録済みの語の一覧（.public-check.local）も無いので、固有名詞は検査していない。"
 [ "$hits" = 0 ] && [ -z "$missing" ] && [ -z "$unreviewed" ] && exit 0
 
 say ""
@@ -199,9 +224,10 @@ if [ -n "$missing" ]; then
   say "  直し方: 入れてから push し直す（leak-audit の場所は環境変数 LEAK_AUDIT_DIR でも渡せる）。"
 fi
 if [ "$hits" = 1 ]; then
-  say "- 秘密情報か登録済みの語が見つかったか、検査が失敗した（上の出力）。"
+  say "- 秘密情報・登録済みの語・自分の非公開リポジトリの名前のどれかが見つかったか、検査が失敗した（上の出力）。"
   say "  直し方: push していないコミットを書き換えて消す（直前なら git commit --amend、それより前なら git rebase -i）。"
   say "  ref 名なら名前を変える。公開してよい文の誤検出なら、その行に当たる正規表現を .leak-audit-allow に足す。"
+  say "  非公開リポジトリの名前でも、公開してよいと利用者が決めたものや、一般的な単語と同じだけのものは、その名前を .public-check.known に足す（コミットしない）。"
 fi
 if [ -n "$unreviewed" ]; then
   say "- 未登録の固有名詞の候補を確認した記録が無い（先端:${unreviewed}）。"

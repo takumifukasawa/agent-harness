@@ -46,7 +46,14 @@ git log -1 $opts >/dev/null || exit 0
 # shellcheck disable=SC2086
 if git log -p $opts | grep -q GLSECRET; then echo "gitleaks: found"; exit 1; fi
 SH
-chmod +x "$BIN/curl" "$BIN/gitleaks"
+cat >"$BIN/gh" <<'SH'
+#!/usr/bin/env bash
+echo "$*" >>"$GH_LOG"
+[ -n "${GH_SAYS:-}" ] || exit 1
+printf '%s\n' $GH_SAYS
+SH
+chmod +x "$BIN/curl" "$BIN/gitleaks" "$BIN/gh"
+export GH_LOG="$WORK/gh.log"; : >"$GH_LOG"
 export PATH="$BIN:$PATH" CURL_LOG="$WORK/curl.log"
 PUBLIC="200 application/x-git-upload-pack-advertisement"; PRIVATE="401 text/plain"
 export CURL_SAYS="$PUBLIC"
@@ -54,7 +61,7 @@ export CURL_SAYS="$PUBLIC"
 # ---- 偽の leak-audit: 一覧の語を、範囲の中身・メッセージ・ref 名・--text のファイルから探す ----
 export LEAK_AUDIT_DIR="$WORK/leak-audit"; mkdir -p "$LEAK_AUDIT_DIR/scripts"
 cat >"$LEAK_AUDIT_DIR/scripts/scan.py" <<'PYEOF'
-import subprocess, sys
+import re, subprocess, sys
 a = sys.argv[1:]
 def val(k): return a[a.index(k) + 1] if k in a else None
 text = val("--ref") or ""
@@ -64,7 +71,7 @@ if val("--range"):
 if val("--text"):
     text += open(val("--text"), encoding="utf-8").read()
 terms = [t.strip() for t in open(val("--terms"), encoding="utf-8")] if val("--terms") else []
-hits = [t for t in terms if t and t in text]
+hits = [t for t in terms if t and re.search(t, text, re.I)]
 if hits: print("scan: found " + ",".join(hits))
 sys.exit(1 if hits else 0)
 PYEOF
@@ -165,6 +172,23 @@ reviewed; gate "$(new_main)" "https://example.invalid/new.git"
 expect "S8: 手元の追跡 ref が「もう上がっている」と言っても、push 先に無ければ全履歴を見る" stop "scan: found PRIVNAME"
 g -C "$W" update-ref -d refs/remotes/origin/main; g -C "$W" reset -q --hard "$TIP"
 
+# ---------------------------------------------------------------- 自分の非公開リポジトリの名前（gh で集める。決定 0032）
+NAMES="$W/.git/harness-private-names"
+export GH_SAYS="secret-game ab plain"
+commit "about Secret Game"
+rm -f "$NAMES"; : >"$GH_LOG"; try "N1: 非公開リポジトリの名前は、登録しなくても止める（大文字小文字と区切りの違いも）" "$(upd)" "scan: found"
+printf '%s' "$OUT" | grep -q 'public-check.known に足す' && CODE=1 || CODE=0; expect "N1b: 公開してよい名前の外し方を言う" stop
+printf 'Secret-Game\n' >"$W/.public-check.known"; reviewed; gate "$(upd)"
+expect "N2: .public-check.known にある名前では止めない" pass
+rm -f "$W/.public-check.known"; g -C "$W" reset -q --hard "$TIP"
+commit "explains secret-gamepad and ab"; reviewed; gate "$(upd)"
+expect "N3: 長い語の一部と、2 文字以下の名前には当てない" pass
+[ "$(grep -c 'repo list --visibility private' "$GH_LOG")" = 1 ] && CODE=0 || CODE=1; OUT="$(cat "$GH_LOG")"
+expect "N4: gh に聞くのは 1 日 1 回" pass
+g -C "$W" reset -q --hard "$TIP"; commit "secret_game"
+touch -t 202001010000 "$NAMES"; GH_SAYS=""; try "N5: gh が失敗したら、前回の一覧で止める" "$(upd)" "scan: found"
+g -C "$W" reset -q --hard "$TIP"; rm -f "$NAMES"
+
 # ---------------------------------------------------------------- 検査できないとき
 reviewed
 LEAK_AUDIT_DIR="$WORK/none" gate "$(upd)"
@@ -172,7 +196,7 @@ expect "M1: 公開で leak-audit が無ければ止め、入れ方を言う" sto
 GL_ERR=1 gate "$(upd)"
 expect "M1b: gitleaks がエラーを出して 0 で終わっても、通さない" stop "検査が失敗した"
 mv "$W/.public-check.local" "$W/.public-check.off"; gate "$(upd)"
-expect "M2: 登録済みの語の一覧が無ければ、注意を出して通す（記録はある）" pass "注意: 登録済みの語の一覧"
+expect "M2: gh も登録済みの語の一覧も無ければ、注意を出して通す（記録はある）" pass "注意: 非公開リポジトリの名前を集められず.*登録済みの語の一覧"
 mv "$W/.public-check.off" "$W/.public-check.local"
 
 # ---------------------------------------------------------------- 入口（.githooks/pre-push）を本物の git push で

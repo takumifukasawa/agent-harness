@@ -18,12 +18,12 @@
 
 | 項目 | 状態 | 出典 |
 |---|---|---|
-| ブランチ | `main`（2.22.0）。origin との差は出典のコマンドで確かめる | `git status -sb` |
-| VERSION | 2.22.0 | `VERSION`, `CHANGELOG.md` |
+| ブランチ | `main`（2.23.0）。origin との差は出典のコマンドで確かめる | `git status -sb` |
+| VERSION | 2.23.0 | `VERSION`, `CHANGELOG.md` |
 | 検査 | 全件 pass が期待値。リリース前は `--full` | `bash .harness/bin/harness check --full` |
 | `harness doctor` | FAIL 0 が期待値 | `bash .harness/bin/harness doctor` |
 | 導入コピーの drift | なし | `bash .harness/bin/harness status` |
-| 決定 | 0001〜**0031** | `docs/decisions/README.md` |
+| 決定 | 0001〜**0032** | `docs/decisions/README.md` |
 | 計画 | `docs/plans/active/` に 5 件（auto-update / check-speed-2 / payload-containment / push-review-project-criteria / task-test-scope）。このセッションでは触っていない | `ls docs/plans/active/` |
 | 技術負債 | 未着手は表の「未着手」の行 | `docs/tech-debt.md` |
 
@@ -40,7 +40,7 @@
 7. **このリポジトリで Stop hook の関門（2.17.0）を使ってみる** 差し戻しが本当の抜けを見つけた回数と、待ちが増えただけの回数を数える。抜けを見つけたら導入先に勧める。
 8. **CI と PR ごとの自動レビュー** 7 の後。どの検査を CI で回すか（全検査は手元で約 3 分）、レビューの観点の置き場（`push-review-project-criteria` の未確定事項 1。候補に `REVIEW.md` を足す）をユーザーと決める。
 9. **破棄系（`git restore` / `git clean` / `git checkout -- .` / `git stash drop`）の扱い** 決定 0030 で保留にした。`ask` は auto モードの `claude -p` で効くことを確かめてある。
-10. **スレッドで進める手順（`threads.md`。2.22.0。試用中。決定 0031）を、実際の要望 1 つで通す** 統括をメインセッションにし、タスクごとの worktree を並行で進める。worktree を管理する CLI のある環境で小さな要望を 1 つ通し、返事が要った回数（操作の承認と文章を分ける）、取り込み後の手戻り、統括の context の要約の回数を数える。導入先のアプリでも同じ数え方で 1 つ通す予定。結果で、採用か見直しかを決める（条件は決定 0031）。
+10. **スレッドで進める手順（`threads.md`。2.23.0。試用中。決定 0031）を、実際の要望 1 つで通す** 統括をメインセッションにし、タスクごとの worktree を並行で進める。worktree を管理する CLI のある環境で小さな要望を 1 つ通し、返事が要った回数（操作の承認と文章を分ける）、取り込み後の手戻り、統括の context の要約の回数を数える。導入先のアプリでも同じ数え方で 1 つ通す予定。結果で、採用か見直しかを決める（条件は決定 0031）。
    - 2026-12-27 に別の AI が通し読みし、指摘を受けて `threads.md` に書き直した（2.19.1）。使い捨てのプロジェクトで subagent の手段を 1 回通した。通していない範囲は決定 0031。
    - 2.20.0 で分け方の決まりを足した（まだ通していない）。通すときは、同時に動いた数、検査の時間切れ、取り込み待ちの時間も控え、既定の上限 3 を変えるかを決める。
    - 導入先のアプリで返事が多かった主な原因は手順ではなく、承認モードが手動で始まる不具合だった（21 タスクで承認 76 回。自動のモードでは 0 回）。数えるときはモードを先に確かめる。
