@@ -6,10 +6,11 @@ semver: managed ファイルの移動・マーカー形式変更は major、ル�
 ## [2.19.1] - 2026-12-27
 
 - 修正（`task-orchestrate`。試用中のスレッドの手順）: 手順を `threads.md` に分け、機能レーンの決まりが混ざらないようにした。了承の直後や要約のたびに止まる、仕様のあいまいな点を 1 件ずつ聞く、並行の subagent が main checkout を書き換えうる、worktree を作ると同時に実装役が始まる CLI で順番が成り立たない、という 4 点を直した。
+- 修正: 実装役の役割文が、指示の `--since auto` と食い違っていた。
 - 変更: スレッドのやり直しは、同じ実装役に続けさせる（同じ理由で 2 回落ちたら替える）。
 - **プロジェクト側で必要な作業**:
   1. `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。`.gitignore` の管理ブロックに `threads.md` の行が増えるので、一緒にコミットする。
-  2. スレッドで進めるなら、`docs/roles/orchestrator.md` と `docs/roles/reviewer.md` に、このバージョンの雛形の差を写す。
+  2. スレッドで進めるなら、`docs/roles/` の `orchestrator.md`・`reviewer.md`・`implementer.md` に、このバージョンの雛形の差を写す。
 
 ## [2.19.0] - 2026-12-27
 
