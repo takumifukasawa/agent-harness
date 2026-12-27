@@ -15,7 +15,8 @@
 #   --since <ref>: タスク単位の軽い検査（1.11.0。決定 0015 の追補）。差分の起点を「push していない範囲」ではなく
 #            <ref>（タスクを始めたコミット）にする。さらに `related "<コマンド>"` を書いた検査は、本来のコマンドの
 #            代わりに「<コマンド> <変わったファイル…>」を回す（vitest related / jest --findRelatedTests など、関係する
-#            テストだけを選ぶコマンド）。消したファイルがあるときは選び損ねうるので本来のコマンドを回す。
+#            テストだけを選ぶコマンド）。消したファイルがあるときは選び損ねうるので本来のコマンドを回す
+#            （検査に `related-on-delete` を付ければ、消したファイルがあっても related を回す。2.30.0。決定 0033）。
 #            フルの検査の記録は残さない（計画の最終レビューの前とリリースの前は --full）。
 #            作業ツリーに .harness/state/task-scope.json（harness task start が書くタスクの範囲）があれば、検査に
 #            HARNESS_TASK_SCOPE=<その絶対パス> を渡し、paths の外の変更を `WARN out of scope: <file>` で言う（2.6.0。
@@ -207,9 +208,13 @@ CHANGED_MODE=0; CHANGED=""; unaffected=0; DELETED=0; related_n=0
 # --fast で related に渡すファイル = ステージした追加・変更（名前の変更は追加 + 削除として見る）。
 # git の外なら STAGED_OK=0 で、related を使わず本来のコマンドを回す。
 STAGED=""; STAGED_OK=0; STAGED_DELETED=0
+# 消したファイル（1 行 1 つ）。検査に HARNESS_CHECK_DELETED_FILES で渡す（related-on-delete の検査が、消したファイルも
+# 見て選べるように。2.30.0）。外から来た値は使わない。
+DELETED_FILES=""; full_on_delete=0
 if [ "$FAST" = 1 ] && git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   STAGED="$(git -C "$ROOT" -c core.quotePath=false diff --cached --no-renames --name-only --diff-filter=ACM -- 2>/dev/null | awk 'NF')"
-  [ -n "$(git -C "$ROOT" diff --cached --no-renames --name-only --diff-filter=D -- 2>/dev/null | head -1)" ] && STAGED_DELETED=1
+  DELETED_FILES="$(git -C "$ROOT" -c core.quotePath=false diff --cached --no-renames --name-only --diff-filter=D -- 2>/dev/null)"
+  [ -n "$DELETED_FILES" ] && STAGED_DELETED=1
   STAGED_OK=1
 fi
 SINCE_NOTE=""
@@ -273,7 +278,8 @@ if [ -n "$SINCE" ]; then
   CHANGED="$( { git -C "$ROOT" -c core.quotePath=false diff --no-renames --name-only "$SINCE" -- 2>/dev/null
                 git -C "$ROOT" -c core.quotePath=false ls-files --others --exclude-standard 2>/dev/null
               } | awk 'NF && !s[$0]++')"
-  [ -n "$(git -C "$ROOT" diff --no-renames --name-only --diff-filter=D "$SINCE" -- 2>/dev/null | head -1)" ] && DELETED=1
+  DELETED_FILES="$(git -C "$ROOT" -c core.quotePath=false diff --no-renames --name-only --diff-filter=D "$SINCE" -- 2>/dev/null)"
+  [ -n "$DELETED_FILES" ] && DELETED=1
   CHANGED_MODE=1
   if printf '%s\n' "$CHANGED" | grep -qxF '.harness/checks.sh'; then CHANGED_MODE=0; fi   # 検査の登録が変われば全部
   if [ -n "$SINCE_NOTE" ]; then
@@ -426,21 +432,24 @@ EOF_CHANGED
   return 1
 }
 
+export HARNESS_CHECK_DELETED_FILES="$DELETED_FILES"
+
 check() {
-  local speed="" serial=0 on="" has_on=0 name cmd related="" rerun="" base
+  local speed="" serial=0 on="" has_on=0 name cmd related="" on_delete=0 rerun="" base
   while :; do
     case "${1:-}" in
       fast) speed="fast"; shift ;;
       serial) serial=1; shift ;;
       on) on="${2:-}"; has_on=1; shift 2 2>/dev/null || shift ;;
       related) related="${2:-}"; shift 2 2>/dev/null || shift ;;
+      related-on-delete) on_delete=1; shift ;;
       rerun) rerun="${2:-}"; shift 2 2>/dev/null || shift ;;
       *) break ;;
     esac
   done
   name="${1:-}"; cmd="${2:-}"; base="$name"
   if [ -z "$name" ] || [ -z "$cmd" ]; then
-    echo "harness check: checks.sh の書式エラー。check [fast] [serial] [on \"<パス…>\"] [related \"<コマンド>\"] [rerun \"<コマンド>\"] \"<表示名>\" \"<コマンド>\" の形で書く（name='$name')" >&2
+    echo "harness check: checks.sh の書式エラー。check [fast] [serial] [on \"<パス…>\"] [related \"<コマンド>\"] [related-on-delete] [rerun \"<コマンド>\"] \"<表示名>\" \"<コマンド>\" の形で書く（name='$name')" >&2
     fail=$((fail + 1)); failed_names+=("(malformed check)"); return
   fi
   if [ "$FAST" = 1 ] && [ "$speed" != "fast" ]; then
@@ -454,13 +463,16 @@ check() {
   fi
   # --since で related があれば、変わったファイル（今あるもの）だけを渡して関係するテストを選ばせる。
   # --fast なら、ステージしたファイルだけを渡す（pre-commit で整形・lint をリポジトリ全体にかけない）。
-  # 消したファイルがあると、それを import していたテストを選べないので本来のコマンドを回す。
+  # 消したファイルがあると、それを import していたテストを選べないので本来のコマンドを回す。related-on-delete を
+  # 付けた検査は、それでも related を回す（消したファイルは HARNESS_CHECK_DELETED_FILES で渡る）。
   local rel_files="" use_rel=0 relf=""
   if [ -n "$related" ]; then
-    if [ -n "$SINCE" ] && [ "$CHANGED_MODE" = 1 ] && [ "$DELETED" = 0 ]; then
+    if [ -n "$SINCE" ] && [ "$CHANGED_MODE" = 1 ] && { [ "$DELETED" = 0 ] || [ "$on_delete" = 1 ]; }; then
       rel_files="$CHANGED"; use_rel=1
-    elif [ "$FAST" = 1 ] && [ "$STAGED_OK" = 1 ] && [ "$STAGED_DELETED" = 0 ]; then
+    elif [ "$FAST" = 1 ] && [ "$STAGED_OK" = 1 ] && { [ "$STAGED_DELETED" = 0 ] || [ "$on_delete" = 1 ]; }; then
       rel_files="$STAGED"; use_rel=1
+    elif [ -n "$DELETED_FILES" ]; then
+      full_on_delete=1
     fi
   fi
   if [ "$use_rel" = 1 ]; then
@@ -472,7 +484,8 @@ check() {
     done <<EOF_REL
 $rel_files
 EOF_REL
-    if [ "$nf" -eq 0 ]; then
+    # 消しただけの差分でも、related-on-delete の検査は回す（渡すファイルは 0 件）。
+    if [ "$nf" -eq 0 ] && { [ "$on_delete" = 0 ] || [ -z "$DELETED_FILES" ]; }; then
       skipped=$((skipped + 1)); unaffected=$((unaffected + 1)); return
     fi
     cmd="${related}${args}"; name="$name (related: ${nf} files)"; related_n=$((related_n + 1))
@@ -632,14 +645,14 @@ echo
 echo "harness check: pass=$pass fail=$fail skipped=$skipped  (${SECONDS}s)"
 if [ "$CHANGED_MODE" = 1 ] && [ -n "$SINCE" ]; then
   echo "  ${SINCE}${SINCE_NOTE:+（--since auto: ${SINCE_NOTE}）} からの差分に関係する検査だけ回した（変わったファイル $(printf '%s' "$CHANGED" | awk 'NF' | wc -l | tr -d ' ') 件。飛ばした検査 ${unaffected} 件。関係するテストだけ選んだ検査 ${related_n} 件）。"
-  [ "$DELETED" = 1 ] && echo "  消したファイルがあるので、related を書いた検査も本来のコマンドで回した。"
+  [ "$full_on_delete" = 1 ] && echo "  消したファイルがあるので、related を書いた検査も本来のコマンドで回した（related-on-delete を付けた検査は除く）。"
   echo "  タスク単位の軽い検査。import をたどらない影響（文言・CSS・設定）は拾えないので、計画の最終レビューの前とリリースの前に harness check --full を回す（push の関門が求めたときも）。"
   if [ "$SCOPE_STATE" = ok ]; then
     echo "  タスクの範囲（${SCOPE_TASK:-不明}）: 範囲の外の変更 ${SCOPE_OUT_N} 件（WARN。落とさない）。検査に HARNESS_TASK_SCOPE=.harness/state/task-scope.json を渡した。"
   fi
 elif [ "$FAST" = 1 ] && { [ "$related_n" -gt 0 ] || [ "$unaffected" -gt 0 ]; }; then
   echo "  related を書いた fast の検査には、ステージしたファイルだけを渡した（渡した検査 ${related_n} 件。ステージしたファイルが無いので飛ばした検査 ${unaffected} 件）。"
-elif [ "$FAST" = 1 ] && [ "$STAGED_DELETED" = 1 ]; then
+elif [ "$FAST" = 1 ] && [ "$full_on_delete" = 1 ]; then
   echo "  ステージした削除があるので、related を書いた fast の検査も本来のコマンドで回した。"
 elif [ "$CHANGED_MODE" = 1 ]; then
   echo "  差分に関係する検査だけ回した（変わったファイル $(printf '%s' "$CHANGED" | awk 'NF' | wc -l | tr -d ' ') 件。関係しないので飛ばした検査 ${unaffected} 件）。全部回すのは harness check --full（計画の最終レビューの前とリリースの前。push の関門が求めたときも）。"

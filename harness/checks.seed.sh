@@ -1,6 +1,6 @@
 # .harness/checks.sh — このプロジェクトの検査一覧（seed: プロジェクトが編集する。harness update は触らない）
 #
-# 書式:  check [fast] [serial] [on "<パス…>"] [related "<コマンド>"] [rerun "<コマンド>"] "<表示名>" "<コマンド>"
+# 書式:  check [fast] [serial] [on "<パス…>"] [related "<コマンド>"] [related-on-delete] [rerun "<コマンド>"] "<表示名>" "<コマンド>"
 #   fast を付けた検査は pre-commit（harness check --fast）でも走る。数秒で終わるものだけに付ける。
 #   on "<パス…>" を付けた検査は、そのパスが変わったときだけ普段の harness check で回る（時間のかかる検査に付ける。
 #   パスは広めに取る）。harness check --full では全部回る（計画の最終レビューの前とリリースの前に回す）。
@@ -12,6 +12,9 @@
 #   （例: check on "package.json *.lock vite.config.ts src/**/*.css" "e2e (full)" "npx playwright test"。
 #   import でつながらない変更では、タスクごとの検査でも全体を回す。related を書いた検査があってこの検査が無いと、
 #   harness doctor が WARN を出す。要らないなら先頭に RELATED_FULL_CHECK=none）。消したファイルがあるときは本来のコマンドを回す。
+#   related-on-delete も付けると、消したファイルがあっても related のコマンドを回す（2.30.0）。import をたどらずに自分で
+#   対象を選ぶコマンド（変えた e2e だけを回すなど）に使う。消したファイルは HARNESS_CHECK_DELETED_FILES（1 行 1 つ）に入る。
+#   vitest related のように import をたどるコマンドには付けない（消したファイルを使っていたテストを選べない）。
 #   fast と related を両方書いた検査は、pre-commit（--fast）ではステージしたファイルだけを渡して回す
 #   （例: check fast related "npx prettier --check --ignore-unknown" "format" "npx prettier --check ."。
 #   ステージしたファイルが無ければ飛ばす）。リポジトリ全体を見る整形・lint を、コミットのたびに全体へかけない。

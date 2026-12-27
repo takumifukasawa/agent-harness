@@ -199,6 +199,32 @@ runs --since "$NOW"
 { printf '%s' "$OUT" | grep -q '^── docs lint' && ! printf '%s' "$OUT" | grep -q '^── unit'; } \
   && ok "C33: 起点より前の変更は差分に入らない（run 全体ではなくタスクの分だけを見る）" || ng "C33"
 
+# ---- C33b〜C33e: related-on-delete（2.30.0。決定 0033）----
+D="$WORK/d"; mkdir -p "$D/.harness" "$D/src" && git init -q "$D"
+printf '%s\n' 'check on "src/" related "bash rel.sh" related-on-delete "e2e" "bash full.sh"' \
+  'check fast on "src/" related "bash rel2.sh" "unit" "bash full2.sh"' >"$D/.harness/checks.sh"
+printf '%s\n' 'printf "%s\n" "$#" "$@" "gone=$HARNESS_CHECK_DELETED_FILES" >rel.out' >"$D/rel.sh"
+echo 'echo full >full.out' >"$D/full.sh"; echo 'echo rel >rel2.out' >"$D/rel2.sh"; echo 'echo full >full2.out' >"$D/full2.sh"
+echo '*.out' >"$D/.gitignore"; echo a >"$D/src/a.ts"; echo b >"$D/src/b.ts"
+g -C "$D" add -A && g -C "$D" commit -q -m base; DSTART="$(g -C "$D" rev-parse HEAD)"
+rund() { rm -f "$D"/*.out; OUT="$(cd "$D" && HARNESS_CHECK_DELETED_FILES=outside bash "$RUNNER" "$@" 2>&1)"; RC=$?; }
+g -C "$D" rm -q src/b.ts; echo a2 >>"$D/src/a.ts"
+rund --since "$DSTART"
+{ [ "$RC" -eq 0 ] && [ ! -f "$D/full.out" ] && [ "$(tr '\n' '|' <"$D/rel.out")" = "1|src/a.ts|gone=src/b.ts|" ] \
+  && [ -f "$D/full2.out" ] && [ ! -f "$D/rel2.out" ]; } \
+  && ok "C33b: related-on-delete の検査は、消したファイルがあっても related を回す（付けていない検査は本来のコマンド）" || ng "C33b"
+g -C "$D" checkout -q -- src/a.ts
+rund --since "$DSTART"
+{ [ "$RC" -eq 0 ] && [ ! -f "$D/full.out" ] && [ "$(tr '\n' '|' <"$D/rel.out")" = "0|gone=src/b.ts|" ]; } \
+  && ok "C33c: 消しただけの差分でも related-on-delete の検査を飛ばさない" || ng "C33c"
+rund --full
+{ [ "$RC" -eq 0 ] && [ -f "$D/full.out" ] && [ ! -f "$D/rel.out" ]; } \
+  && ok "C33d: --full では related-on-delete の検査も本来のコマンドを回す" || ng "C33d"
+g -C "$D" commit -q -m rm-b; echo a3 >>"$D/src/a.ts"
+rund --since "$(g -C "$D" rev-parse HEAD)"
+[ "$(tr '\n' '|' <"$D/rel.out")" = "1|src/a.ts|gone=|" ] \
+  && ok "C33e: 消したファイルが無ければ HARNESS_CHECK_DELETED_FILES は空（外の値を引き継がない）" || ng "C33e"
+
 # ---- C34〜C37: --fast（pre-commit）と related（1.12.0。GitHub issue #3）----
 F="$WORK/f"; mkdir -p "$F/.harness" "$F/src" && git init -q "$F"
 printf '%s\n' 'check fast related "bash rel.sh" "fmt" "bash full.sh"' \

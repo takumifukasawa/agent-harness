@@ -866,6 +866,7 @@ if [ -f "$ROOT/.harness/checks.sh" ]; then
       case "$rf_l" in
         fast[[:space:]]*) rf_l="${rf_l#fast}" ;;
         serial[[:space:]]*) rf_l="${rf_l#serial}" ;;
+        related-on-delete[[:space:]]*) rf_l="${rf_l#related-on-delete}" ;;
         on[[:space:]]*|related[[:space:]]*)
           case "$rf_l" in on*) rf_has_on=1; rf_l="${rf_l#on}" ;; *) rf_has_rel=1; rf_l="${rf_l#related}" ;; esac
           rf_l="${rf_l#"${rf_l%%[![:space:]]*}"}"
