@@ -103,11 +103,11 @@
 1. 未確定事項を docs へ写し、計画を `completed/` へ移し（目視が残るなら「目視待ち」と書く）、`docs/handoff.md` を直してコミットする。承認の後にコミットすると、2 と 4 がやり直しになる。
 2. 既定ブランチで `harness check --full` を 1 回回す。落ちたら計画を `active/` に戻し、修正タスクにして §2 へ。
 3. 認可・並行性・共有する API かデータの形を変えたときだけ、その観点の `reviewer` を要望全体の差分に 1 体ずつ回す。
-4. push するなら、聞く前に確認を済ませる: push していない範囲をレビューして印を付け（`.harness/scripts/push-gate.sh --stamp`）、公開リポジトリなら未登録の固有名詞の候補を出す。
+4. push するなら、先に確認を済ませる: push していない範囲をレビューして印を付け（`.harness/scripts/push-gate.sh --stamp`）、公開リポジトリなら未登録の固有名詞の候補を出す。ユーザーが push を先に承認していて、問題が無ければ、5 の後に 8 の push を行い、6 では結果だけを報告する。
 5. **片付ける（聞かない）**: `done` のタスクの worktree とブランチを、1 つずつ `git worktree remove <worktree>` → `git branch -d <ブランチ>` で消す。先に、report とキャプチャ（`.harness/state/reports/`）が main checkout に写っていること、その worktree で開発サーバーなどを動かしていないことを確かめる（`remove` は gitignore されたファイルを黙って消す）。断られたら `--force` や `-D` にせず、残して理由を 6 に書く。`blocked` のものは残す。
 6. **1 通で頼む**: 見てほしい点（全タスクの `human_check` と、`grep -h '^見てほしい点:' .harness/state/reports/T*.md`。開く画面と操作を添える）、推奨案で決めたことと変え方、`blocked` と始められなかったタスクの理由、残した worktree とブランチ、push してよいか（4 の結果と、新しく公開される語を添える）。ユーザーが先に承認しているものは、聞かずに行って報告する。見る点が無ければ目視は頼まない。
 7. 直したい点は、計画を `active/` に戻し、新しいタスクにして §2 へ。
-8. 承認されたら、聞いたときのコミットだけを push する（`git push origin <commit>:refs/heads/<既定ブランチ>`。待つ間に他のセッションが足したコミットを混ぜない）。`.harness/state/` の `progress.json`・`stages.json`・`reports/` を `.harness/state/archive/<slug>/` へ移す（残すと、次の要望が前の続きとして扱われる）。
+8. 承認されたら（先に承認されていれば 5 の後に）、確認したコミットだけを push する（`git push origin <commit>:refs/heads/<既定ブランチ>`。待つ間に他のセッションが足したコミットを混ぜない）。`.harness/state/` の `progress.json`・`stages.json`・`reports/` を `.harness/state/archive/<slug>/` へ移す（残すと、次の要望が前の続きとして扱われる）。
 
 ## 7. 再開するとき
 

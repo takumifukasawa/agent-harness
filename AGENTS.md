@@ -1,4 +1,4 @@
-<!-- harness:begin v=2.21.0 -->
+<!-- harness:begin v=2.22.0 -->
 # エージェント運用の共通ルール（agent-harness 管理領域）
 
 このブロックは agent-harness が管理する。直したい場合は直してよいが、`harness diff` で差分を確認し上流へ戻すこと（詳細: `.agents/skills/harness-maintain/SKILL.md`）。
@@ -54,7 +54,7 @@
 
 ## やらないこと
 
-- 破壊的な git 操作（`push --force`、push 済みの履歴の書き換え、取り込んでいないブランチや未コミットの変更がある worktree の削除、リモートのブランチの削除）を指示なしに行わない。自分のセッションで作り、取り込みまで終えた worktree とブランチは、聞かずに片付けて報告する（`git worktree remove` と `git branch -d` だけを使う。断られたら `--force` や `-D` にせず残す）。自分が裏で起動したもの（開発サーバー、監視など）も、報告して終える前に PID を指定して止める（利用者が見るために残すなら、報告に書く）。push していないコミットは書き換えてよい（push 前のレビューで直すときなど）。push の関門が止めた push を `--no-verify` で通したり、`!` やターミナルで打つよう利用者に案内したりせず、止めた理由を直す。push してよいかを聞くのは、検査とレビューを済ませた後の 1 回にする。公開リポジトリなら未登録の固有名詞の候補も先に出し、新しく公開される語を添えて聞き、了承を受けてから記録を付ける。
+- 破壊的な git 操作（`push --force`、push 済みの履歴の書き換え、取り込んでいないブランチや未コミットの変更がある worktree の削除、リモートのブランチの削除）を指示なしに行わない。自分のセッションで作り、取り込みまで終えた worktree とブランチは、聞かずに片付けて報告する（`git worktree remove` と `git branch -d` だけを使う。断られたら `--force` や `-D` にせず残す）。自分が裏で起動したもの（開発サーバー、監視など）も、報告して終える前に PID を指定して止める（利用者が見るために残すなら、報告に書く）。push していないコミットは書き換えてよい（push 前のレビューで直すときなど）。push の関門が止めた push を `--no-verify` で通したり、`!` やターミナルで打つよう利用者に案内したりせず、止めた理由を直す。push してよいかを聞くのは、検査とレビューを済ませた後の 1 回にする。公開リポジトリなら未登録の固有名詞の候補も先に出し、新しく公開される語を添えて聞き、了承を受けてから記録を付ける。利用者が自分の指示ファイルや `AGENTS.md` で push を先に承認していれば、関門を通ったものは聞かずに push して報告する。秘密情報や、外に出してよいか迷う名前が見つかったら push せず、場所と直し方の案を示して聞く。
 - 秘密情報・個人情報・機械識別子（端末の UDID、署名のチーム ID、端末名、LAN の IP。形では見分けられず機械では止まらないので、環境変数か実行時の取得にし、実装役への指示にも実物を書かない）をコミットしない。コミットメッセージにもコミットするファイルにも、claude.ai のリンク（`Claude-Session:` の行のセッションの URL、Artifact の URL など）を入れない（公開されうる履歴に ID が残る。Remote Control や Artifact を使うと付けるよう指示されることがある。push の関門が止める。前からファイルに残っているものは `doctor` が WARN で挙げるので、新しいコミットで外す。`Co-Authored-By:` は付けてよい）。
 - ハーネス管理ファイル（`.harness/manifest.json` に `managed` と記録されているもの）を黙って改変したまま放置しない。
 <!-- harness:end -->
@@ -93,7 +93,7 @@ AI エージェントにプロジェクトを進めさせるワークフロー�
 ## コミット
 
 - コミットメッセージに `Claude-Session:` の行や Artifact の URL などの claude.ai のリンクを付けない。公開リポジトリに ID が残る。`.githooks/commit-msg`（leak-audit）と push の関門（1.5.0）が止める（2026-10-17、2026-11-24 にユーザーが決定）。`Co-Authored-By:` は付けてよい。テストでリンクを使うときは、ファイルに文字列で書かず組み立てる（`tests/push-gate.sh` の P34〜）。
-- push してよいかを聞く前に、次を済ませる: 文書も commit する → その中身で `bash .harness/bin/harness check --full` を通す（push の関門が求める。決定 0015。通った後に中身を変えていなければ回し直さない）→ push していない範囲をレビューして `bash .harness/scripts/push-gate.sh --stamp` で印を付ける（決定 0014）→ 未登録の固有名詞の候補を出す（leak-audit の `find_candidates.py --history`）。結果と新しく公開される語を添えて 1 回で聞く。了承されたら `bash .harness/scripts/pre-push.sh --reviewed <聞いたときの commit>` を付け、その commit だけを `git push origin <commit>:refs/heads/main` で push し、了承された語を `.public-check.known` に足す。push すると `.githooks/pre-push` が leak-audit と gitleaks でもう一度検査し、未登録の固有名詞の候補を確認した記録を求める（このリポジトリは公開。決定 0028）。
+- push の前に、次を済ませる: 文書も commit する → その中身で `bash .harness/bin/harness check --full` を通す（push の関門が求める。決定 0015。通った後に中身を変えていなければ回し直さない）→ push していない範囲をレビューして `bash .harness/scripts/push-gate.sh --stamp` で印を付ける（決定 0014）→ 未登録の固有名詞の候補を出す（leak-audit の `find_candidates.py --history`）。結果と新しく公開される語を添えて 1 回で聞く（利用者が push を先に承認していて、語がこのリポジトリの中で付けた名前だけなら、聞かずに進めて報告する）。続けて `bash .harness/scripts/pre-push.sh --reviewed <確認した commit>` を付け、その commit だけを `git push origin <commit>:refs/heads/main` で push し、公開した語を `.public-check.known` に足す。push すると `.githooks/pre-push` が leak-audit と gitleaks でもう一度検査し、未登録の固有名詞の候補を確認した記録を求める（このリポジトリは公開。決定 0028）。
 
 ## やらないこと
 

@@ -207,7 +207,7 @@ if [ -n "$unreviewed" ]; then
   say "- 未登録の固有名詞の候補を確認した記録が無い（先端:${unreviewed}）。"
   say "  直し方:"
   say "  1. 候補を出す: uv run --with janome --with wordfreq python \"${la:-<leak-audit の場所>}/scripts/find_candidates.py\" --history"
-  say "  2. 人が候補を見て、公開してよいかを判断する（エージェントは候補を利用者に見せて判断を受ける）。出現数の多い順なので、切れたら --top を上げる。"
+  say "  2. 人が候補を見て、公開してよいかを判断する（エージェントは候補を利用者に見せて判断を受ける。利用者が公開の push を先に承認しているときは、このリポジトリの中で付けた名前だけなら自分で進めてよい。人名・会社名・未公開の製品名・ほかのプロジェクトの名前や、迷う語は、直し方の案を添えて聞く）。出現数の多い順なので、切れたら --top を上げる。"
   say "     公開しない名前は .public-check.local に足し、コミットから消す。公開してよい語は .public-check.known に足すと、次から新しい語だけが出る（どちらもコミットしない）。"
   say "  3. 記録を付ける: bash .harness/scripts/pre-push.sh --reviewed$(printf '%s' "$unreviewed")"
 fi
