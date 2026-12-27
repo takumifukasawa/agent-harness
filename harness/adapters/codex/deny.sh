@@ -148,7 +148,7 @@ judge_git() {
         esac
       done
       if [ "$has_D" -eq 0 ] || { [ "$has_d" -eq 0 ] && [ "$has_f" -eq 0 ]; }; then
-        deny "agent-harness: ブランチ削除は指示なしに行わない（AGENTS.md）。要るなら人間が実行する。"
+        deny "agent-harness: 取り込んでいないブランチの削除は指示なしに行わない（AGENTS.md）。取り込み済みなら git branch -d を使う。強制の削除が要るなら人間が実行する。"
       fi ;;
   esac
 }

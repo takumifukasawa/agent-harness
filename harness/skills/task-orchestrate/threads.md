@@ -73,8 +73,8 @@
 3. **検査**: 2 で新しく入ったコミットがあれば、worktree で `harness check --since auto` を回す。無ければ、実装役の結果をそのまま使う。落ちたら §3 のやり直し。
 4. **差分レビュー**: 新しい `reviewer` 1 体に、受け入れ条件と `git diff <既定ブランチ>...HEAD` を渡し、満たしていない条件と不具合だけを報告させる。文書とテストだけの差分なら省く。
 5. 既定ブランチが 2 の後に動いていたら 2 からやり直す。4 は、コードの競合を解いたときだけやり直す。
-6. report を main checkout の `.harness/state/reports/` へ写し、main checkout で `git merge --no-ff` する（メッセージに task_id）。main checkout に自分が作っていない変更があれば、動かさずにユーザーに聞く。
-7. `status: "done"`、`progress.done` を +1、`harness task done <id> --worktree <worktree>`。計画の進捗に 1 行。worktree とブランチはまだ消さない（マージと同時に消すスクリプトは使わない）。
+6. report とキャプチャを main checkout の `.harness/state/reports/` へ写し、main checkout で `git merge --no-ff` する（メッセージに task_id）。main checkout に自分が作っていない変更があれば、動かさずにユーザーに聞く。
+7. `status: "done"`、`progress.done` を +1、`harness task done <id> --worktree <worktree>`。計画の進捗に 1 行。worktree とブランチはまだ消さない（マージと同時に消すスクリプトは使わない。片付けは §6 の 5）。
 8. 始められるようになったタスクを §2 で始める。
 
 **`blocked` から戻したタスク**は、同じ worktree とブランチを使い、`retry_count` を 0 にして実装役を始める。先に 2 と同じ取り込みをさせる。
@@ -104,9 +104,10 @@
 2. 既定ブランチで `harness check --full` を 1 回回す。落ちたら計画を `active/` に戻し、修正タスクにして §2 へ。
 3. 認可・並行性・共有する API かデータの形を変えたときだけ、その観点の `reviewer` を要望全体の差分に 1 体ずつ回す。
 4. push するなら、聞く前に確認を済ませる: push していない範囲をレビューして印を付け（`.harness/scripts/push-gate.sh --stamp`）、公開リポジトリなら未登録の固有名詞の候補を出す。
-5. **1 通で頼む**: 見てほしい点（全タスクの `human_check` と、`grep -h '^見てほしい点:' .harness/state/reports/T*.md`。開く画面と操作を添える）、推奨案で決めたことと変え方、`blocked` と始められなかったタスクの理由、残した worktree とブランチを消してよいか、push してよいか（4 の結果と、新しく公開される語を添える）。ユーザーが先に承認しているものは、聞かずに行って報告する。見る点が無ければ目視は頼まない。
-6. 直したい点は、計画を `active/` に戻し、新しいタスクにして §2 へ。
-7. 承認されたら、聞いたときのコミットだけを push する（`git push origin <commit>:refs/heads/<既定ブランチ>`。待つ間に他のセッションが足したコミットを混ぜない）。`.harness/state/` の `progress.json`・`stages.json`・`reports/` を `.harness/state/archive/<slug>/` へ移す（残すと、次の要望が前の続きとして扱われる）。
+5. **片付ける（聞かない）**: `done` のタスクの worktree とブランチを、1 つずつ `git worktree remove <worktree>` → `git branch -d <ブランチ>` で消す。先に、report とキャプチャ（`.harness/state/reports/`）が main checkout に写っていること、その worktree で開発サーバーなどを動かしていないことを確かめる（`remove` は gitignore されたファイルを黙って消す）。断られたら `--force` や `-D` にせず、残して理由を 6 に書く。`blocked` のものは残す。
+6. **1 通で頼む**: 見てほしい点（全タスクの `human_check` と、`grep -h '^見てほしい点:' .harness/state/reports/T*.md`。開く画面と操作を添える）、推奨案で決めたことと変え方、`blocked` と始められなかったタスクの理由、残した worktree とブランチ、push してよいか（4 の結果と、新しく公開される語を添える）。ユーザーが先に承認しているものは、聞かずに行って報告する。見る点が無ければ目視は頼まない。
+7. 直したい点は、計画を `active/` に戻し、新しいタスクにして §2 へ。
+8. 承認されたら、聞いたときのコミットだけを push する（`git push origin <commit>:refs/heads/<既定ブランチ>`。待つ間に他のセッションが足したコミットを混ぜない）。`.harness/state/` の `progress.json`・`stages.json`・`reports/` を `.harness/state/archive/<slug>/` へ移す（残すと、次の要望が前の続きとして扱われる）。
 
 ## 7. 再開するとき
 

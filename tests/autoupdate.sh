@@ -13,6 +13,7 @@
 #   A5: source がこの PC の clone でも、その作業ツリーの未 commit は配らない（origin の push 済みの版を取る）
 #   A6: 止める設定（.harness/autoupdate.off / HARNESS_AUTOUPDATE=0）と linked worktree では何もしない
 #   A7: 確認は間引く（間隔の内なら fetch しない）
+#   A9: 上げた変更が commit されずに残っていれば、新版が無くても次の session でもう一度伝える。commit すれば黙る
 #   A8: 別の update が走っている（lock）なら上げない
 set -u
 
@@ -112,7 +113,19 @@ printf '%s' "$OUT" | python3 -c 'import json,sys; json.load(sys.stdin)' 2>/dev/n
 [ "$(cat "$P/.harness/installed" 2>/dev/null)" = "$V2" ] || errors+=(".harness/installed が $V2 ではない")
 grep -q 'marker-v990' "$P/.agents/skills/harness/SKILL.md" || errors+=("配布物が新版になっていない")
 ok_or_fail "A4: clean なら session-start が上げ、reloadSkills・変わったファイル・必要な作業を渡す"
+
+# A9（A4 で上げた変更が残っている状態を使う。--force を付けず、確認を間引く間隔の内でも言うことを見る）
+printf 'x\n' >>"$P/docs/README.md"
+au "$P" session-start
+printf '%s' "$OUT" | grep -q 'commit されずに残っている' || errors+=("残っていることを言わなかった")
+printf '%s' "$OUT" | grep -q '9.9.0 へ上げた' || errors+=("どの版の更新かを言わなかった")
+printf '%s' "$OUT" | grep -q '.harness/manifest.json' || errors+=("残っているファイルを言わなかった")
+printf '%s' "$OUT" | python3 -c 'import json,sys; json.load(sys.stdin)' 2>/dev/null || errors+=("出力が JSON として読めない")
+g -C "$P" checkout -q -- docs/README.md
 g -C "$P" add -A && g -C "$P" commit -q --no-verify -m "chore: harness 9.9.0"
+au "$P" session-start --force
+[ -z "$OUT" ] || errors+=("commit した後も何か出した")
+ok_or_fail "A9: 上げた変更が残っていれば次の session でもう一度伝え、commit すれば黙る"
 
 # A5: source がこの PC の clone（origin は bare）。作業ツリーに未 commit の変更を置く
 Q="$WORK/q"; new_project "$Q" "$SRC"
@@ -148,9 +161,10 @@ ok_or_fail "A6: 止める設定と linked worktree では何もしない"
 au "$P" check --force            # 9.9.2 を見て checked_at を今にする
 push_version 9.9.3 marker-v993
 au "$P" check
-printf '%s' "$OUT" | grep -q '9.9.3' && errors+=("間隔の内なのに fetch した")
+# 版の前後まで固定の文字列で見る（正規表現の 9.9.3 は、出力の中のコミットのハッシュに偶然合うことがある）
+printf '%s' "$OUT" | grep -qF '新版 9.9.3（' && errors+=("間隔の内なのに fetch した")
 OUT="$(cd "$P" && HARNESS_AUTOUPDATE_INTERVAL=0 bash .harness/bin/harness autoupdate check 2>&1)"
-printf '%s' "$OUT" | grep -q '9.9.3' || errors+=("間隔を過ぎたのに fetch しなかった: $OUT")
+printf '%s' "$OUT" | grep -qF '新版 9.9.3（' || errors+=("間隔を過ぎたのに fetch しなかった: $OUT")
 ok_or_fail "A7: 確認は間引く"
 
 # A8
