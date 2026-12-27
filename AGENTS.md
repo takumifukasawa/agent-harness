@@ -1,4 +1,4 @@
-<!-- harness:begin v=2.18.0 -->
+<!-- harness:begin v=2.19.0 -->
 # エージェント運用の共通ルール（agent-harness 管理領域）
 
 このブロックは agent-harness が管理する。直したい場合は直してよいが、`harness diff` で差分を確認し上流へ戻すこと（詳細: `.agents/skills/harness-maintain/SKILL.md`）。
@@ -42,7 +42,7 @@
 
 - 数セッションに跨る作業は、着手前に `docs/plans/active/<slug>.md` に計画を書く（目的・受け入れ条件・タスク分解・決定ログ・進捗）。
 - 進捗と途中の決定は計画ファイルに追記する。会話に残さない。完了したら `docs/plans/completed/` へ移す。
-- 1 セッションに収まらない大きなタスクは `.agents/skills/task-orchestrate/SKILL.md` の手順で進める（統括は自分で実装せず、実装は 1 タスク 1 体、レビューは全タスク完了後に 1 回、検査は機械で。役割の定義は `docs/roles/`）。
+- 1 セッションに収まらない大きなタスクは `.agents/skills/task-orchestrate/SKILL.md` の手順で進める（統括は自分で実装せず、実装は 1 タスク 1 体、検査は機械で。独立したタスクはスレッド = worktree ごとに並行で進める。役割の定義は `docs/roles/`）。
 - 機械可読な進行状態は `.harness/state/` に置く。確定したことは spec / docs / コードに書き戻し、JSON には未確定だけ残す。
 
 ## 記録の作法
