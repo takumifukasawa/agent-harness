@@ -6,6 +6,8 @@
       "title": "",
       "status": "todo | in_progress | done | blocked | failed",
       "acceptance": ["検査で確認できる条件を文で数件。例: 設定で無効にしている対象には作成できない"],
+      "human_check": [],
+      "_human_check_doc": "任意。人が見て決める点（開く画面と見る点）。検査では判定せず、タスクの完了も待たせない。orchestrator が最終レビューの後に全タスク分を集めて、目視を 1 回で依頼する。使わないならキーごと消す。",
       "spec_refs": ["docs/spec/<file>.md#<section>"],
       "rules": ["<path>/AGENTS.md"],
       "files_scope": [],
