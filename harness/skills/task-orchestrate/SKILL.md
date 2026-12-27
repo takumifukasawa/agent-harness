@@ -122,6 +122,7 @@ CHANGELOG: 利用者に影響する変更を入れたら `CHANGELOG.md` の `[Un
 返すもの（これ以外は report に書く）: status(done|blocked|failed), commit, questions[], report_path, note_for_next
 report_path: .harness/state/reports/T03.md（コミットしない。.harness/state/ は gitignore 対象で、git add -f で入れない）
 機械識別子: 端末の ID・チーム ID・端末名・LAN の IP はコードの既定値やコミットに書かず、環境変数か実行時の取得にする。
+裏で起動したもの: 自分が起動した開発サーバーや監視は、報告を返す前に PID を指定して止める（ほかのものは止めない）。
 質問はしない: 疑問は questions に書いて返す。
 ```
 
