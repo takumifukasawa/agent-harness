@@ -22,12 +22,12 @@
 
 | 項目 | 状態 | 出典 |
 |---|---|---|
-| ブランチ | `main`（2.33.0）。origin との差は出典のコマンドで確かめる | `git status -sb` |
-| VERSION | 2.33.0 | `VERSION`, `CHANGELOG.md` |
+| ブランチ | `main`（2.34.0）。origin との差は出典のコマンドで確かめる | `git status -sb` |
+| VERSION | 2.34.0 | `VERSION`, `CHANGELOG.md` |
 | 検査 | 全件 pass が期待値。リリース前は `--full` | `bash .harness/bin/harness check --full` |
 | `harness doctor` | FAIL 0 が期待値 | `bash .harness/bin/harness doctor` |
 | 導入コピーの drift | なし | `bash .harness/bin/harness status` |
-| 決定 | 0001〜**0035** | `docs/decisions/README.md` |
+| 決定 | 0001〜**0036** | `docs/decisions/README.md` |
 | 計画 | `docs/plans/active/` に 5 件（auto-update / check-speed-2 / payload-containment / push-review-project-criteria / task-test-scope）。このセッションでは触っていない | `ls docs/plans/active/` |
 | 技術負債 | 未着手は表の「未着手」の行 | `docs/tech-debt.md` |
 
