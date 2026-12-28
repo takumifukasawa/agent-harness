@@ -3,6 +3,11 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.38.0] - 2026-12-28
+
+- 修正（自動 update）: **更新が hook の時間切れなどで途中で止められても、次の session が続けて終える**（[決定 0021](docs/decisions/0021-auto-update-at-session-start.md) の追補）。PC の負荷が高いと、`AGENTS.md` と一部の配布物だけが新しくなり、manifest が古いまま残ることがあった。`SessionStart` hook の時間制限も 90 秒から 180 秒にした。
+- **プロジェクト側で必要な作業**: `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。`.claude/settings.json` の時間制限が変わるので、一緒に commit する。
+
 ## [2.37.0] - 2026-12-28
 
 - 変更（Stop hook の関門）: **検査が通った後に既定ブランチを取り込んだだけなら、もう一度は検査を求めない**（[決定 0038](docs/decisions/0038-gate-does-not-ask-again-after-a-merge.md)）。並行で進めると、検査中に既定ブランチが進むたびに検査がくり返されていた。取り込んだ後に自分で変えたファイルと、競合を解いて中身が変わったファイルがあれば、今までどおり求める。

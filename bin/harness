@@ -1346,16 +1346,22 @@ cmd_autoupdate() {
 
 # session の開始時に、上げてよい状態なら上げる。標準出力は SessionStart hook の JSON（上げた・上げられなかったときだけ）。
 autoupdate_session_start() { # force
-  autoupdate_leftover && return 0   # 残っている間は作業ツリーが dirty なので、どのみち上げられない
-  autoupdate_check "$1" || return 0
-  local dir="$ROOT/$AUTOUPDATE_REL" gitdir p reason="" old
+  local dir="$ROOT/$AUTOUPDATE_REL" gitdir p reason="" old resume=0 dirty
+  if autoupdate_interrupted; then resume=1
+  else
+    autoupdate_leftover && return 0   # 残っている間は作業ツリーが dirty なので、どのみち上げられない
+    autoupdate_check "$1" || return 0
+  fi
   old="$(manifest_get harness_version)"
   gitdir="$(git -C "$ROOT" rev-parse --git-dir 2>/dev/null)"
   case "$gitdir" in /*|[A-Za-z]:/*) : ;; *) gitdir="$ROOT/$gitdir" ;; esac
   for p in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do
     [ -e "$gitdir/$p" ] && reason="merge / rebase などの途中"
   done
-  [ -z "$reason" ] && [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no 2>/dev/null)" ] &&
+  dirty="$(git -C "$ROOT" status --porcelain --untracked-files=no 2>/dev/null)"
+  # 続きなら、止まった更新が書いたはずのファイルの変更は数えない
+  [ "$resume" = 1 ] && dirty="$(printf '%s\n' "$dirty" | sed 's/^...//' | grep -vxE 'AGENTS\.md|CLAUDE\.md|\.gitignore|\.claude/settings\.json|\.harness/manifest\.json' || true)"
+  [ -z "$reason" ] && [ -n "$dirty" ] &&
     reason="作業ツリーに commit していない変更がある"
   if [ -n "$reason" ]; then
     autoupdate_say "[harness] agent-harness の新版 ${AU_VER} が出ているが、${reason}ので上げなかった。区切りがついたら次の session で自動で上げる（今すぐなら bash .harness/bin/harness update）。"
@@ -1368,6 +1374,9 @@ autoupdate_session_start() { # force
   fi
   local tmp log rc=0 changed tasks
   tmp="$(mktemp -d)"; log="$dir/last-update.log"
+  # 途中で止められたとき（hook の時間切れなど）に、次の session が続けるための印
+  [ "$resume" = 1 ] && old="$(git -C "$ROOT" show "HEAD:./$MANIFEST_REL" 2>/dev/null | sed -n 's/^  "harness_version": *"\([^"]*\)".*/\1/p' | head -1)"
+  printf '%s\t%s\t%s\t%s\n' "$AU_HEAD" "$AU_VER" "$(manifest_get source_commit)" "$$" >"$dir/updating"
   # push 済みのコミットだけを取り出す（キャッシュの作業ツリーは、他のプロジェクトの check が並行して動かしうる）
   if git clone -q --shared --no-checkout "$(autoupdate_cache "$AU_URL")" "$tmp/src" 2>"$log" &&
      git -C "$tmp/src" checkout -q --detach "$AU_HEAD" 2>>"$log"; then
@@ -1377,19 +1386,38 @@ autoupdate_session_start() { # force
   fi
   tasks=""
   [ "$rc" = 0 ] && tasks="$(awk -v old="## [$old]" 'index($0,old)==1{exit} /\*\*プロジェクト側で必要な作業\*\*/{p=1; next} /^- |^## /{p=0} p' "$tmp/src/CHANGELOG.md" 2>/dev/null | sed 's/^ *//')"
-  rm -rf "$tmp"; rmdir "$dir/lock" 2>/dev/null
+  rm -rf "$tmp"; rm -f "$dir/updating"; rmdir "$dir/lock" 2>/dev/null
   if [ "$rc" != 0 ]; then
     autoupdate_say "[harness] agent-harness を ${old} から ${AU_VER} へ自動で上げようとして失敗した（ログ: ${AUTOUPDATE_REL}/last-update.log）。作業ツリーを git status で確かめ、手で bash .harness/bin/harness update を回す。"
     return 0
   fi
   changed="$(git -C "$ROOT" status --porcelain 2>/dev/null | sed 's/^...//' | awk 'NF' | paste -sd ',' - | sed 's/,/, /g')"
   local msg="[harness] agent-harness を ${old} から ${AU_VER} へ自動で上げた。"
+  [ "$resume" = 1 ] && msg="${msg}前の session で途中で止まっていた更新の続き。"
   if [ -n "$changed" ]; then
     msg="${msg}変わったファイル: ${changed}。ほかの作業より先に、これらだけを 1 つの commit にする（例: chore: harness ${AU_VER}。タスクの commit に混ぜない。残すと、この checkout への取り込みと次の自動更新が止まる）。"
   fi
   grep -q 'CONFLICT' "$log" 2>/dev/null && msg="${msg}手で直していた managed ファイルとぶつかった（.harness/conflicts/ を見て採否を利用者に聞く）。"
   [ -n "$tasks" ] && msg="${msg}CHANGELOG の「プロジェクト側で必要な作業」: $(printf '%s' "$tasks" | awk 'NF' | paste -sd ' ' -)"
   autoupdate_say "$msg" reload
+}
+
+# 前の更新が途中で止められていれば、続ける版を AU_* に入れて 0 を返す。配布物だけ新しく manifest は古いままだと、
+# 次の更新がそれを「手で直したファイル」とみなして衝突にするので、最新ではなく、止まった更新と同じコミットへ上げる。
+autoupdate_interrupted() {
+  local dir="$ROOT/$AUTOUPDATE_REL" head ver from pid now
+  [ -f "$dir/updating" ] || return 1
+  IFS=$'\t' read -r head ver from pid <"$dir/updating"
+  case "$pid" in ''|*[!0-9]*) : ;; *) kill -0 "$pid" 2>/dev/null && return 1 ;; esac
+  now="$(manifest_get source_commit)"
+  # 止まった後に手で別の版へ上げた・印が壊れている・取りどころが無い: 続けない
+  if [ -z "$head" ] || { [ "$now" != "$from" ] && [ "$now" != "$head" ]; } || ! AU_URL="$(autoupdate_url)" ||
+     ! git -C "$(autoupdate_cache "$AU_URL")" cat-file -e "$head^{commit}" 2>/dev/null; then
+    rm -f "$dir/updating"; return 1
+  fi
+  AU_HEAD="$head"; AU_VER="$ver"
+  rmdir "$dir/lock" 2>/dev/null
+  return 0
 }
 
 # 前に上げた分が commit されずに残っていれば、もう一度伝えて 0 を返す。hook は commit しない（決定 0021）ので、
