@@ -15,6 +15,8 @@
 #   A7: 確認は間引く（間隔の内なら fetch しない）
 #   A9: 上げた変更が commit されずに残っていれば、新版が無くても次の session でもう一度伝える。commit すれば黙る
 #   A8: 別の update が走っている（lock）なら上げない
+#   A10: 更新が途中で止められたら（hook の時間切れなど）、次の session が同じ版への更新を続けて終える
+#   A11: 止まった後に手で別の版へ上げていれば、続けない（下げない）
 set -u
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -173,6 +175,38 @@ au "$P" session-start --force
 [ "$(pin_of "$P")" = "$V2" ] || errors+=("lock があるのに上げた")
 rmdir "$P/.harness/state/autoupdate/lock"
 ok_or_fail "A8: 別の update が走っていれば上げない"
+
+# A10: 配り終えて manifest を書く直前で、autoupdate ごと kill する版を作る
+K="$WORK/k"; new_project "$K" "$URL"; old_pin="$(pin_of "$K")"
+python3 - "$SRC/bin/harness" <<'PY'
+import sys
+p = sys.argv[1]; s = open(p, encoding='utf-8').read(); k = '  apply_plan "$agents" update\n'
+assert s.count(k) == 1
+s = s.replace(k, k + '  [ -n "${T_KILL:-}" ] && { kill -9 "$(cut -f4 "$ROOT/.harness/state/autoupdate/updating")"; kill -9 $$; }\n')
+open(p, 'w', encoding='utf-8').write(s)
+PY
+push_version 9.9.4 marker-v994; V4="$(git -C "$SRC" rev-parse HEAD)"
+(cd "$K" && T_KILL=1 bash .harness/bin/harness autoupdate session-start --force) >/dev/null 2>&1; sleep 1
+[ "$(pin_of "$K")" = "$old_pin" ] || errors+=("準備: manifest を書く前に止まっていない")
+[ -n "$(git -C "$K" status --porcelain)" ] || errors+=("準備: 途中までの変更が残っていない")
+cp -R "$K" "$WORK/k2"; cp -R "$K" "$WORK/k3"
+push_version 9.9.5 marker-v995; V5="$(git -C "$SRC" rev-parse HEAD)"
+au "$K" session-start
+[ "$(pin_of "$K")" = "$V4" ] || errors+=("止まった更新を終えていない: $(pin_of "$K")")
+[ "$(cat "$K/.harness/installed" 2>/dev/null)" = "$V4" ] || errors+=(".harness/installed が $V4 ではない")
+printf '%s' "$OUT" | grep -q '途中で止まっていた' || errors+=("続きだと言わなかった")
+[ -z "$(ls -A "$K/.harness/conflicts" 2>/dev/null)" ] || errors+=("途中まで配ったファイルを衝突と扱った")
+[ ! -e "$K/.harness/state/autoupdate/updating" ] && [ ! -e "$K/.harness/state/autoupdate/lock" ] || errors+=("印か lock が残った")
+echo mine >>"$WORK/k2/docs/README.md"; au "$WORK/k2" session-start
+[ "$(pin_of "$WORK/k2")" = "$old_pin" ] || errors+=("ほかの変更が混ざっているのに続けた")
+printf '%s' "$OUT" | grep -q 'commit していない変更' || errors+=("続けない理由を言わなかった")
+ok_or_fail "A10: 途中で止められた更新は、次の session が同じ版まで終える"
+
+(cd "$WORK/k3" && bash "$SRC/bin/harness" update) >/dev/null 2>&1
+[ "$(pin_of "$WORK/k3")" = "$V5" ] || errors+=("準備: 手で $V5 に上がっていない")
+au "$WORK/k3" session-start
+[ "$(pin_of "$WORK/k3")" = "$V5" ] || errors+=("手で上げた版を下げた: $(pin_of "$WORK/k3")")
+ok_or_fail "A11: 止まった後に手で別の版へ上げていれば、続けない"
 
 echo
 echo "tests/autoupdate.sh: pass=$passed fail=$failed"
