@@ -102,6 +102,21 @@ hook stop;                                expect "S39: main から来たファ�
 chk --since HEAD~1 --only a; chk --since "$(g rev-parse HEAD)"; hook stop true
                                           expect "S40: 変えたファイルを見ていない検査は、通ったと数えない" block '範囲が狭く'
 chk --since auto; hook stop true;         expect "S41: main から来た後に壊したファイルを見つける" block '落ちている'
+# 検査が通った後に main を取り込んだだけなら、もう一度は求めない（決定 0038）
+new_repo again "$M"; g checkout -q -b task; hook --baseline
+main_adds "" zero; g merge -q --no-ff --no-edit main
+hook stop;                                expect "S44: 自分では何も変えず main を取り込んだだけなら通す" allow
+echo mine >"$W/a.txt"; g commit -q -am mine; chk --since auto; main_adds "" one; g merge -q --no-edit main
+hook stop;                                expect "S45: 検査が通った後に main を取り込んだだけなら、もう一度は求めない" allow
+echo more >"$W/a.txt"; g commit -q -am more; chk --since auto; main_adds "" two; g merge -q --no-edit main; echo BROKEN >"$W/a.txt"; g commit -q -am b
+hook stop;                                expect "S46: 取り込んだ後に自分のファイルを変えれば求める" block '記録が無い'
+new_repo conflict "$M"; g checkout -q -b task; hook --baseline
+echo mine >"$W/a.txt"; g commit -q -am mine; chk --since auto; main_adds theirs one; g merge -q --no-edit main >/dev/null 2>&1
+echo both >"$W/a.txt"; g add -A; g commit -q --no-edit
+hook stop;                                expect "S47: 競合を解いて自分のファイルの中身が変われば求める" block '記録が無い'
+new_repo narrow "$M"; g checkout -q -b task; hook --baseline
+echo mine >"$W/a.txt"; g commit -q -am mine; echo c >"$W/c.txt"; g add -A; g commit -q -m c; chk --since HEAD~1; main_adds "" one; g merge -q --no-edit main
+hook stop;                                expect "S48: 取り込む前の検査が自分の変更の一部しか見ていなければ求める" block
 new_repo around "$M"; g checkout -q -b task; hook --baseline
 echo BROKEN >"$W/a.txt"; g commit -q -am mine; g checkout -q main; g merge -q --no-ff --no-edit task; g checkout -q task
 echo c >"$W/c.txt"; g add -A; g commit -q -m c; g merge -q --no-edit main; chk --since auto

@@ -12,6 +12,7 @@
 #   - 同じ中身（docs/ を除く）で harness check が通った記録があり、その検査が、開始時から変わったファイルを全部見ている
 #     （--fast と --only の結果は数えない。--since の範囲が狭くて変更を見ていない検査も数えない。
 #     既定ブランチの取り込みで来て、来たときのままのファイルは、変わったファイルに入れない。決定 0035）
+#   - 検査が通った後に、既定ブランチを取り込んだだけで、自分の変更は通ったときのまま（決定 0038）
 #   - subagent などが裏で動いているか、harness check が走っている（終われば続きの turn でまた見る）
 #   - 差し戻した後、中身も変えず検査も回さずにまた止まった（質問して待つときなど）。3 回差し戻しても通らない。
 #     どちらも、検査が通っていないことを利用者に 1 行で伝えて通す。同じ中身では繰り返さない
@@ -163,10 +164,17 @@ covers() {
   [ -z "$({ git cat-file blob "$1" 2>/dev/null; echo "//"; mine; } |
     awk '$0=="//" && !r {r=1; next} !r {seen[$0]; next} !($0 in seen)')" ]
 }
+# 通った中身（$1）から変わったのが、取り込みで来て来たときのままのファイルだけか。合わせた状態は取り込む前に検査する
+only_merged() {
+  [ -n "$merged" ] && git rev-parse -q --verify "$1^{tree}" >/dev/null 2>&1 || return 1
+  [ -z "$({ changed "$merged" "$now"; echo "//"; changed "$1" "$now"; } |
+    awk '$0=="//" && !r {r=1; next} !r {seen[$0]; next} ($0 in seen)')" ]
+}
+[ -n "$merged" ] && [ -z "$(mine)" ] && pass   # 取り込んだだけで、自分では何も変えていない
 narrow=0
 if [ -f "$runs" ]; then
   while IFS='	' read -r t result _ scope; do
-    [ "$result" = pass ] && same "$t" "$now" || continue
+    [ "$result" = pass ] && { same "$t" "$now" || only_merged "$t"; } || continue
     covers "$scope" && pass
     narrow=1
   done <<EOF_RUNS
