@@ -225,6 +225,27 @@ rund --since "$(g -C "$D" rev-parse HEAD)"
 [ "$(tr '\n' '|' <"$D/rel.out")" = "1|src/a.ts|gone=|" ] \
   && ok "C33e: 消したファイルが無ければ HARNESS_CHECK_DELETED_FILES は空（外の値を引き継がない）" || ng "C33e"
 
+# ---- C33f〜C33h: 消したファイルが on のパスの外だけなら related のまま（2.33.0。決定 0033 の追補）----
+O="$WORK/o"; mkdir -p "$O/.harness" "$O/src" "$O/docs" && git init -q "$O"
+printf '%s\n' 'check fast on "src/" related "bash rel.sh" "unit" "bash full.sh"' \
+  'check fast related "bash rel2.sh" "fmt" "bash full2.sh"' >"$O/.harness/checks.sh"
+echo 'echo rel >rel.out' >"$O/rel.sh"; echo 'echo full >full.out' >"$O/full.sh"
+echo 'echo rel >rel2.out' >"$O/rel2.sh"; echo 'echo full >full2.out' >"$O/full2.sh"
+echo '*.out' >"$O/.gitignore"; echo a >"$O/src/a.ts"; echo b >"$O/src/b.ts"; echo x >"$O/docs/x.md"
+g -C "$O" add -A && g -C "$O" commit -q -m base; OSTART="$(g -C "$O" rev-parse HEAD)"
+runo() { rm -f "$O"/*.out; OUT="$(cd "$O" && bash "$RUNNER" "$@" 2>&1)"; RC=$?; }
+g -C "$O" rm -q docs/x.md; echo a2 >>"$O/src/a.ts"; g -C "$O" add src/a.ts
+runo --since "$OSTART"
+{ [ "$RC" -eq 0 ] && [ -f "$O/rel.out" ] && [ ! -f "$O/full.out" ] && [ -f "$O/full2.out" ] && [ ! -f "$O/rel2.out" ]; } \
+  && ok "C33f: 消したファイルが on のパスの外だけなら related のまま回す（on の無い検査は本来のコマンド）" || ng "C33f"
+runo --fast
+{ [ "$RC" -eq 0 ] && [ -f "$O/rel.out" ] && [ ! -f "$O/full.out" ] && [ -f "$O/full2.out" ]; } \
+  && ok "C33g: --fast でも同じ" || ng "C33g"
+g -C "$O" rm -q src/b.ts
+runo --since "$OSTART"
+{ [ "$RC" -eq 0 ] && [ -f "$O/full.out" ] && [ ! -f "$O/rel.out" ]; } \
+  && ok "C33h: on のパスの中でも消していれば、本来のコマンドを回す" || ng "C33h"
+
 # ---- C34〜C37: --fast（pre-commit）と related（1.12.0。GitHub issue #3）----
 F="$WORK/f"; mkdir -p "$F/.harness" "$F/src" && git init -q "$F"
 printf '%s\n' 'check fast related "bash rel.sh" "fmt" "bash full.sh"' \
