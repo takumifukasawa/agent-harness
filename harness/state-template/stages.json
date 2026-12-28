@@ -10,7 +10,7 @@
       "_human_check_doc": "任意。人が見て決める点（開く画面と見る点）。検査では判定しない。orchestrator が最終レビューの後に全タスク分を集めて、目視を 1 回で依頼する（look_first のタスクは取り込む前に見せる）。使わないならキーごと消す。",
       "look_first": false,
       "look_ok": null,
-      "_look_doc": "スレッドで進めるときだけ使う。look_first: 見た目や音の好みが分かれるタスクは true（正解が決まっている修正は false）。既定ブランチに取り込む前に、変更前後の比較を見せて OK を待つ。look_ok: OK を受けたコミット。見ずに取り込むよう言われたら \"skipped\"。",
+      "_look_doc": "スレッドで進めるときだけ使う。look_first: 見た目が変わるタスクは小さな修正も true。音は好みが分かれるものだけ true。既定ブランチに取り込む前に、変更前後の比較を見せて OK を待つ。look_ok: OK を受けたコミット。見ずに取り込むよう言われたら \"skipped\"。",
       "spec_refs": ["docs/spec/<file>.md#<section>"],
       "rules": ["<path>/AGENTS.md"],
       "files_scope": [],
