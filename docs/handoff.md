@@ -22,12 +22,12 @@
 
 | 項目 | 状態 | 出典 |
 |---|---|---|
-| ブランチ | `main`（2.31.0）。origin との差は出典のコマンドで確かめる | `git status -sb` |
-| VERSION | 2.31.0 | `VERSION`, `CHANGELOG.md` |
+| ブランチ | `main`（2.32.0）。origin との差は出典のコマンドで確かめる | `git status -sb` |
+| VERSION | 2.32.0 | `VERSION`, `CHANGELOG.md` |
 | 検査 | 全件 pass が期待値。リリース前は `--full` | `bash .harness/bin/harness check --full` |
 | `harness doctor` | FAIL 0 が期待値 | `bash .harness/bin/harness doctor` |
 | 導入コピーの drift | なし | `bash .harness/bin/harness status` |
-| 決定 | 0001〜**0034** | `docs/decisions/README.md` |
+| 決定 | 0001〜**0035** | `docs/decisions/README.md` |
 | 計画 | `docs/plans/active/` に 5 件（auto-update / check-speed-2 / payload-containment / push-review-project-criteria / task-test-scope）。このセッションでは触っていない | `ls docs/plans/active/` |
 | 技術負債 | 未着手は表の「未着手」の行 | `docs/tech-debt.md` |
 
@@ -41,7 +41,7 @@
 4. **2026-10-07 時点からの持ち越し（未確認）** 0.10.1 の実機確認（implementer が `CLAUDE_CODE_SUBAGENT_MODEL` で走るか）、統括の既定モデル方針の書き戻し、dogfood で見つかった 2 つの想定外（`DESIGN.md` §11）。その後のリリースで片付いたかは確かめていない。着手前に決定 0011・`DESIGN.md` §11 と照らす。
 5. **2.15.0 を導入先で確かめる** `docs/roles/orchestrator.md` は seed なので、task-orchestrate を使う導入先には 2.14.2 の変更を手で写す。自前の `.githooks/pre-push` がある導入先では関門が動かないので、`harness doctor` の案内に従う。
 6. **2.16.0 の流れを実際の 1 機能で試す** どれか 1 機能を決定 0029 の流れで通し、統括の書き戻し漏れ・取り込み後に落ちた検査・目視の後の手戻り・レーンを移る手間を数える。擬似的な検証で確かめていない範囲は決定 0029 に書いた。
-7. **このリポジトリで Stop hook の関門（2.17.0）を使ってみる** 差し戻しが本当の抜けを見つけた回数と、待ちが増えただけの回数を数える。抜けを見つけたら導入先に勧める。
+7. **このリポジトリで Stop hook の関門（2.17.0）を使ってみる** 差し戻しが本当の抜けを見つけた回数と、待ちが増えただけの回数を数える。並行で進める導入先では、既定ブランチの取り込みで来ただけのファイルで 3 時間半に 12 回差し戻し、2.32.0 で直した（決定 0035）。抜けを見つけたら導入先に勧める。
 8. **CI と PR ごとの自動レビュー** 7 の後。どの検査を CI で回すか（全検査は手元で約 3 分）、レビューの観点の置き場（`push-review-project-criteria` の未確定事項 1。候補に `REVIEW.md` を足す）をユーザーと決める。
 9. **破棄系（`git restore` / `git clean` / `git checkout -- .` / `git stash drop`）の扱い** 決定 0030 で保留にした。`ask` は auto モードの `claude -p` で効くことを確かめてある。
 10. **スレッドで進める手順（`threads.md`。2.26.0。試用中。決定 0031）を、実際の要望 1 つで通す** 統括をメインセッションにし、タスクごとの worktree を並行で進める。worktree を管理する CLI のある環境で小さな要望を 1 つ通し、返事が要った回数（操作の承認と文章を分ける）、取り込み後の手戻り、統括の context の要約の回数を数える。導入先のアプリでも同じ数え方で 1 つ通す予定。結果で、採用か見直しかを決める（条件は決定 0031）。

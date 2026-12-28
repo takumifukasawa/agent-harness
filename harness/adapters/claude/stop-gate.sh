@@ -10,7 +10,8 @@
 # 差し戻さないとき:
 #   - セッションの開始時（か、前に通した時点）から中身が変わっていない。docs/ だけの変更も含む
 #   - 同じ中身（docs/ を除く）で harness check が通った記録があり、その検査が、開始時から変わったファイルを全部見ている
-#     （--fast と --only の結果は数えない。--since の範囲が狭くて変更を見ていない検査も数えない）
+#     （--fast と --only の結果は数えない。--since の範囲が狭くて変更を見ていない検査も数えない。
+#     既定ブランチの取り込みで来て、来たときのままのファイルは、変わったファイルに入れない。決定 0035）
 #   - subagent などが裏で動いているか、harness check が走っている（終われば続きの turn でまた見る）
 #   - 差し戻した後、中身も変えず検査も回さずにまた止まった（質問して待つときなど）。3 回差し戻しても通らない。
 #     どちらも、検査が通っていないことを利用者に 1 行で伝えて通す。同じ中身では繰り返さない
@@ -124,11 +125,42 @@ if [ -z "$base" ]; then   # 途中で有効にしたとき
 fi
 pass() { base="$now"; base_commit="$(head_commit)"; count=0; last=""; last_runs=0; save; exit 0; }
 same "$base" "$now" && pass
+# 開始時から後に取り込んだ、既定ブランチのコミット（無ければ空）。自分のコミットがそこに入っていれば空にする
+# （検査せずに既定ブランチへ入れた変更を、取り込み直すと数えなくなるため）。
+# 既定ブランチの探し方は check.sh の --since auto と同じ（互いを source しないので複製）
+merged_default() {
+  local b r p refs="" own
+  [ -n "$base_commit" ] || return 0
+  b="${HARNESS_BASE_BRANCH:-}"
+  [ -n "$b" ] || { b="$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)"; b="${b#origin/}"; }
+  if [ -z "$b" ]; then
+    for r in main master; do
+      if git rev-parse -q --verify "refs/heads/$r" >/dev/null 2>&1 || git rev-parse -q --verify "refs/remotes/origin/$r" >/dev/null 2>&1; then b="$r"; break; fi
+    done
+  fi
+  [ -n "$b" ] && [ "$(git symbolic-ref -q --short HEAD 2>/dev/null)" != "$b" ] || return 0
+  for r in "refs/heads/$b" "refs/remotes/origin/$b"; do
+    git rev-parse -q --verify "$r" >/dev/null 2>&1 && refs="$refs $r"
+  done
+  own="$(git rev-list --first-parent "$base_commit..HEAD" 2>/dev/null)"
+  for p in $(git rev-list --first-parent --merges --parents "$base_commit..HEAD" 2>/dev/null | awk 'NF==3 {print $3}'); do
+    for r in $refs; do
+      git merge-base --is-ancestor "$p" "$r" 2>/dev/null || continue
+      git rev-list "$base_commit..$p" 2>/dev/null | grep -qxF "$own" || printf '%s' "$p"
+      return 0
+    done
+  done
+}
+merged="$(merged_default)"
+mine() { # 開始時から変わったファイル。取り込みで来たときのままのものを除く
+  if [ -z "$merged" ]; then changed "$base" "$now"; return; fi
+  { changed "$merged" "$now"; echo "//"; changed "$base" "$now"; } | awk '$0=="//" && !r {r=1; next} !r {seen[$0]; next} ($0 in seen)'
+}
 # 記録の検査が、開始時から変わったファイルを全部見ているか（$1 = 記録の scope）
 covers() {
   [ "$1" = full ] && return 0
   [ -n "$1" ] && [ -n "$base" ] || return 1
-  [ -z "$({ git cat-file blob "$1" 2>/dev/null; echo "//"; changed "$base" "$now"; } |
+  [ -z "$({ git cat-file blob "$1" 2>/dev/null; echo "//"; mine; } |
     awk '$0=="//" && !r {r=1; next} !r {seen[$0]; next} !($0 in seen)')" ]
 }
 narrow=0
@@ -144,7 +176,9 @@ fi
 # 勧める検査。開始時のコミットからの差分で、変わったファイルを全部見られるならそれ。見られなければ全部回す
 # （--since auto は、既定ブランチの上でコミットした後だと範囲が空になる）
 cmd="bash .harness/bin/harness check --full"
-if [ -n "$base_commit" ] && [ -z "$({ changed "$base_commit" "$now"; echo "//"; changed "$base" "$now"; } |
+if [ -n "$merged" ]; then   # mine は、取り込んだコミットからの差分に必ず入っている
+  cmd="bash .harness/bin/harness check --since $(printf '%.12s' "$merged")"
+elif [ -n "$base_commit" ] && [ -z "$({ changed "$base_commit" "$now"; echo "//"; changed "$base" "$now"; } |
     awk '$0=="//" && !r {r=1; next} !r {seen[$0]; next} !($0 in seen)')" ]; then
   cmd="bash .harness/bin/harness check --since $(printf '%.12s' "$base_commit")"
 fi

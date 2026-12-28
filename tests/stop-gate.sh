@@ -83,6 +83,32 @@ chk --since auto; hook stop true;         expect "S25: 既定ブランチでコ�
 chk --since "$start"; hook stop true;     expect "S26: 勧めた範囲で回すと、壊れた変更を見つける" block '落ちている'
 echo ok >"$W/a.txt"; g commit -q -am d; chk --since "$start"; hook stop true
                                           expect "S27: 直して勧めた範囲で通れば通す" allow
+# main を取り込んだブランチ（決定 0035）。b.txt は main から来る。a.txt は自分で変える
+M='STOP_CHECK=always
+check on "a.txt" "a" "! grep -q BROKEN a.txt"
+check on "b.txt" "b" "! grep -q BROKEN b.txt"'
+main_adds() { # <a.txt の中身。空なら変えない> <b.txt の中身>
+  g checkout -q main; [ -z "$1" ] || echo "$1" >"$W/a.txt"; echo "$2" >"$W/b.txt"; g add -A; g commit -q -m "main $2"; g checkout -q task
+}
+new_repo merged "$M"; g checkout -q -b task; hook --baseline
+echo mine >"$W/a.txt"; g commit -q -am mine; main_adds "" one; g merge -q --no-edit main
+hook stop;                                expect "S36: main を取り込んだ後も、検査の記録が無ければ差し戻す。勧める範囲は取り込んだ main から" block "記録が無い.*check --since $(g rev-parse --short=12 main)"
+chk --since auto; hook stop true;         expect "S37: main から来ただけのファイルを見ていない検査も、通ったと数える" allow
+echo more >"$W/c.txt"; g add -A; g commit -q -m c; main_adds "" two; g merge -q --no-edit main; main_adds "" three; g merge -q --no-edit main
+chk --since auto; hook stop;              expect "S38: 続けて 2 回取り込んでも、来ただけのファイルは数えない" allow
+new_repo resolved "$M"; g checkout -q -b task; hook --baseline
+echo mine >"$W/c.txt"; g add -A; g commit -q -m mine; main_adds "" one; g merge -q --no-edit main; echo BROKEN >"$W/b.txt"; g commit -q -am b
+hook stop;                                expect "S39: main から来たファイルを変えれば、記録を求める" block '記録が無い'
+chk --since HEAD~1 --only a; chk --since "$(g rev-parse HEAD)"; hook stop true
+                                          expect "S40: 変えたファイルを見ていない検査は、通ったと数えない" block '範囲が狭く'
+chk --since auto; hook stop true;         expect "S41: main から来た後に壊したファイルを見つける" block '落ちている'
+new_repo around "$M"; g checkout -q -b task; hook --baseline
+echo BROKEN >"$W/a.txt"; g commit -q -am mine; g checkout -q main; g merge -q --no-ff --no-edit task; g checkout -q task
+echo c >"$W/c.txt"; g add -A; g commit -q -m c; g merge -q --no-edit main; chk --since auto
+hook stop;                                expect "S42: 検査せずに main へ入れた自分の変更は、main から戻しても数える" block '範囲が狭く'
+new_repo other "$M"; g checkout -q -b side; echo s >"$W/b.txt"; g add -A; g commit -q -m side; g checkout -q -b task main; hook --baseline
+echo mine >"$W/a.txt"; g commit -q -am mine; g merge -q --no-edit side; chk --since "$(g rev-parse side)"
+hook stop;                                expect "S43: 既定ブランチに入っていないブランチから来たファイルは数える" block '範囲が狭く'
 new_repo cnt; for i in 1 2 3; do echo "$i$i" >"$W/a.txt"; hook stop "$([ $i = 1 ] && echo false || echo true)"; done
 echo 44 >"$W/a.txt"; hook stop;           expect "S28: 利用者の新しい指示では 1 回目から数え直す" block '1/3 回目'
 for ty in workflow teammate; do
