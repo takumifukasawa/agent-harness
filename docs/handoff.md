@@ -22,8 +22,8 @@
 
 | 項目 | 状態 | 出典 |
 |---|---|---|
-| ブランチ | `main`（2.34.0）。origin との差は出典のコマンドで確かめる | `git status -sb` |
-| VERSION | 2.34.0 | `VERSION`, `CHANGELOG.md` |
+| ブランチ | `main`（2.35.0）。origin との差は出典のコマンドで確かめる | `git status -sb` |
+| VERSION | 2.35.0 | `VERSION`, `CHANGELOG.md` |
 | 検査 | 全件 pass が期待値。リリース前は `--full` | `bash .harness/bin/harness check --full` |
 | `harness doctor` | FAIL 0 が期待値 | `bash .harness/bin/harness doctor` |
 | 導入コピーの drift | なし | `bash .harness/bin/harness status` |
