@@ -3,6 +3,11 @@
 各版に「プロジェクト側で必要な作業」を必ず書く。`harness update` はこの節を表示する。
 semver: managed ファイルの移動・マーカー形式変更は major、ルール/スキルの追加は minor、文言修正は patch。
 
+## [2.32.0] - 2026-12-28
+
+- 変更（Stop hook の関門）: **既定ブランチの取り込みで来ただけのファイルを、変えたファイルに数えない**（[決定 0035](docs/decisions/0035-gate-skips-what-came-with-main.md)）。作業ブランチで既定ブランチを取り込むたびに、ほかのタスクの変更まで検査していないとして差し戻し、検査をもう 1 周させていた。来た後に変えたファイルと、競合を解いて中身が変わったファイルは、今までどおり数える。
+- **プロジェクト側で必要な作業**: `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。この差し戻しを避けるために `git config harness.stopRequiresCheck false` にしていた clone は、`git config --unset harness.stopRequiresCheck` で戻す。
+
 ## [2.31.0] - 2026-12-28
 
 - 追加（共通ルール・実装役）: **タスクの担当は、頼まれた変更で終える**（[決定 0034](docs/decisions/0034-a-task-ends-at-its-change.md)）。バージョンの引き上げ、リリース、使用中のアプリの入れ替えは、頼まれない限り行わず、確認の質問にもしない。要ると気付いたら報告に 1 行書く。

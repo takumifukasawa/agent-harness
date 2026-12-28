@@ -1,8 +1,8 @@
 {
-  "harness_version": "2.31.0",
+  "harness_version": "2.30.0",
   "source": "https://github.com/takumifukasawa/agent-harness.git",
   "source_ref": "",
-  "source_commit": "de198360a446398b22ebca3cd549e67fd6f8b5cb",
+  "source_commit": "063f722b03d1ef078142b720a9bb5b64690fed56",
   "installed_at": "2026-12-28",
   "agents": "claude,codex",
   "files": [
@@ -45,7 +45,7 @@
     {"path":"docs/rules/README.md","src":"docs-template/rules/README.md","ownership":"seed","sha256":"-","source_sha256":"-"},
     {"path":"docs/spec/README.md","src":"docs-template/spec/README.md","ownership":"seed","sha256":"-","source_sha256":"-"},
     {"path":"docs/tech-debt.md","src":"docs-template/tech-debt.md","ownership":"seed","sha256":"-","source_sha256":"-"},
-    {"path":"AGENTS.md","src":"AGENTS.core.md","ownership":"merge","sha256":"6283aeea3ca6f3f0ef6ca42484a84f2df628a501","source_sha256":"-"},
+    {"path":"AGENTS.md","src":"AGENTS.core.md","ownership":"merge","sha256":"bd375ed2b6734aa5d307ba163b9d25fe1fc2a78c","source_sha256":"-"},
     {"path":"CLAUDE.md","src":"adapters/claude/CLAUDE.md.template","ownership":"managed","sha256":"fcaf5d8406e36b729c4fb77c017027bc2d5eab1e","source_sha256":""},
     {"path":".harness/adapters/claude.settings.fragment.json","src":"adapters/claude/settings.fragment.json","ownership":"managed","sha256":"42eda135e1057bc604bd6c003d7cbbabf03e6869","source_sha256":""},
     {"path":".harness/scripts/push-gate.sh","src":"adapters/claude/push-gate.sh","ownership":"managed","sha256":"01f642848b5e2e2d3fc135d4ce9d78bf5d762383","source_sha256":""},
