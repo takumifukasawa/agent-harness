@@ -16,7 +16,8 @@
 #            <ref>（タスクを始めたコミット）にする。さらに `related "<コマンド>"` を書いた検査は、本来のコマンドの
 #            代わりに「<コマンド> <変わったファイル…>」を回す（vitest related / jest --findRelatedTests など、関係する
 #            テストだけを選ぶコマンド）。消したファイルがあるときは選び損ねうるので本来のコマンドを回す
-#            （検査に `related-on-delete` を付ければ、消したファイルがあっても related を回す。2.30.0。決定 0033）。
+#            （検査に `related-on-delete` を付ければ、消したファイルがあっても related を回す。2.30.0。決定 0033。
+#            on を書いた検査では、on のパスの外で消したファイルは数えない。2.33.0）。
 #            フルの検査の記録は残さない（計画の最終レビューの前とリリースの前は --full）。
 #            作業ツリーに .harness/state/task-scope.json（harness task start が書くタスクの範囲）があれば、検査に
 #            HARNESS_TASK_SCOPE=<その絶対パス> を渡し、paths の外の変更を `WARN out of scope: <file>` で言う（2.6.0。
@@ -204,17 +205,16 @@ Q_NAME=(); Q_CMD=(); Q_SERIAL=(); Q_BASE=(); Q_RERUN=(); Q_RELF=()
 
 # ---- 差分（既定。--full / --fast / --only のときは使わない）----
 # 変わったファイル = push していないコミット（HEAD から上流に無い分）+ コミットしていない変更 + 追跡していない新しいファイル。
-CHANGED_MODE=0; CHANGED=""; unaffected=0; DELETED=0; related_n=0
+CHANGED_MODE=0; CHANGED=""; unaffected=0; related_n=0
 # --fast で related に渡すファイル = ステージした追加・変更（名前の変更は追加 + 削除として見る）。
 # git の外なら STAGED_OK=0 で、related を使わず本来のコマンドを回す。
-STAGED=""; STAGED_OK=0; STAGED_DELETED=0
+STAGED=""; STAGED_OK=0
 # 消したファイル（1 行 1 つ）。検査に HARNESS_CHECK_DELETED_FILES で渡す（related-on-delete の検査が、消したファイルも
 # 見て選べるように。2.30.0）。外から来た値は使わない。
 DELETED_FILES=""; full_on_delete=0
 if [ "$FAST" = 1 ] && git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   STAGED="$(git -C "$ROOT" -c core.quotePath=false diff --cached --no-renames --name-only --diff-filter=ACM -- 2>/dev/null | awk 'NF')"
   DELETED_FILES="$(git -C "$ROOT" -c core.quotePath=false diff --cached --no-renames --name-only --diff-filter=D -- 2>/dev/null)"
-  [ -n "$DELETED_FILES" ] && STAGED_DELETED=1
   STAGED_OK=1
 fi
 SINCE_NOTE=""
@@ -279,7 +279,6 @@ if [ -n "$SINCE" ]; then
                 git -C "$ROOT" -c core.quotePath=false ls-files --others --exclude-standard 2>/dev/null
               } | awk 'NF && !s[$0]++')"
   DELETED_FILES="$(git -C "$ROOT" -c core.quotePath=false diff --no-renames --name-only --diff-filter=D "$SINCE" -- 2>/dev/null)"
-  [ -n "$DELETED_FILES" ] && DELETED=1
   CHANGED_MODE=1
   if printf '%s\n' "$CHANGED" | grep -qxF '.harness/checks.sh'; then CHANGED_MODE=0; fi   # 検査の登録が変われば全部
   if [ -n "$SINCE_NOTE" ]; then
@@ -413,9 +412,9 @@ EOF_SCOPE_CHANGED
     fi
   fi
 fi
-affected() { # <パス…（空白区切り。末尾 / はその下全部、* などのグロブ可）>
+affected() { # <パス…（空白区切り。末尾 / はその下全部、* などのグロブ可）> <照らすファイル（1 行 1 つ）>
   local f p pats
-  [ -n "$CHANGED" ] || return 1
+  [ -n "$2" ] || return 1
   set -f; pats=($1); set +f      # グロブはここでは展開しない（下の case で照らす）
   [ "${#pats[@]}" -gt 0 ] || return 1   # bash 3.2 は空の配列を "${pats[@]}" で展開すると set -u で落ちる
   while IFS= read -r f; do
@@ -427,7 +426,7 @@ affected() { # <パス…（空白区切り。末尾 / はその下全部、* �
       case "$f" in $p|$p/*) return 0 ;; esac
     done
   done <<EOF_CHANGED
-$CHANGED
+$2
 EOF_CHANGED
   return 1
 }
@@ -458,20 +457,22 @@ check() {
   if [ -n "$ONLY" ] && ! printf '%s\n' "$name" | grep -qE -- "$ONLY"; then
     skipped=$((skipped + 1)); return
   fi
-  if [ "$CHANGED_MODE" = 1 ] && [ "$has_on" = 1 ] && ! affected "$on"; then
+  if [ "$CHANGED_MODE" = 1 ] && [ "$has_on" = 1 ] && ! affected "$on" "$CHANGED"; then
     skipped=$((skipped + 1)); unaffected=$((unaffected + 1)); return
   fi
   # --since で related があれば、変わったファイル（今あるもの）だけを渡して関係するテストを選ばせる。
   # --fast なら、ステージしたファイルだけを渡す（pre-commit で整形・lint をリポジトリ全体にかけない）。
   # 消したファイルがあると、それを import していたテストを選べないので本来のコマンドを回す。related-on-delete を
   # 付けた検査は、それでも related を回す（消したファイルは HARNESS_CHECK_DELETED_FILES で渡る）。
-  local rel_files="" use_rel=0 relf=""
+  # on を書いた検査では、on のパスの外で消したファイル（文書など）は数えない（2.33.0）。
+  local rel_files="" use_rel=0 relf="" gone=0
   if [ -n "$related" ]; then
-    if [ -n "$SINCE" ] && [ "$CHANGED_MODE" = 1 ] && { [ "$DELETED" = 0 ] || [ "$on_delete" = 1 ]; }; then
+    if [ -n "$DELETED_FILES" ] && { [ "$has_on" = 0 ] || affected "$on" "$DELETED_FILES"; }; then gone=1; fi
+    if [ -n "$SINCE" ] && [ "$CHANGED_MODE" = 1 ] && { [ "$gone" = 0 ] || [ "$on_delete" = 1 ]; }; then
       rel_files="$CHANGED"; use_rel=1
-    elif [ "$FAST" = 1 ] && [ "$STAGED_OK" = 1 ] && { [ "$STAGED_DELETED" = 0 ] || [ "$on_delete" = 1 ]; }; then
+    elif [ "$FAST" = 1 ] && [ "$STAGED_OK" = 1 ] && { [ "$gone" = 0 ] || [ "$on_delete" = 1 ]; }; then
       rel_files="$STAGED"; use_rel=1
-    elif [ -n "$DELETED_FILES" ]; then
+    elif [ "$gone" = 1 ]; then
       full_on_delete=1
     fi
   fi
