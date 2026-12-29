@@ -5,8 +5,15 @@ semver: managed ファイルの移動・マーカー形式変更は major、ル�
 
 ## [Unreleased]
 
+## [2.44.0] - 2026-12-29
+
+共通ルールと実装役への指示を短くしたバージョン。
+
+- 変更（共通ルール）: `AGENTS.md` の管理ブロックを約 5,800 字から約 4,200 字に減らした（[決定 0043](docs/decisions/0043-fewer-words-one-place.md)）。残したのは、優先順位、人に聞く条件、機械で止まらない危険、ツールの事実。
+- 追加（`task-orchestrate`）: 実装役の共通の決まりを `implementer-rules.md` にまとめた。指示のひな形には、タスクごとに変わる値だけを書く。managed なので、以後の変更は `update` で届く。
+- 変更（雛形）: `docs/roles/implementer.md` を、`implementer-rules.md` を指すだけの短い文にした。
 - 変更（`task-orchestrate`・共通ルール）: **「スレッド」を、ユーザーが開いて直接話せる独立したセッションに限る**（[決定 0031](docs/decisions/0031-threads-from-main-session.md) の 17）。アプリも CLI も使えないときに窓口の subagent が実装する動きは「代行」と呼び、始める前にユーザーへ伝える。スレッドは、ユーザーから直接受けた依頼と決定を報告に書く。
-- **プロジェクト側で必要な作業**: `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。
+- **プロジェクト側で必要な作業**: `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。`docs/roles/implementer.md` は seed なので変わらず、古いままでも動く。新しい決まりとの重複や食い違いを無くすには、`harness/docs-template/roles/implementer.md` の内容に置き換え、プロジェクトで書き足した決まりだけを下に残す。その後もう一度 `update` すると、`.claude/agents/implementer.md` に反映される。
 
 ## [2.43.0] - 2026-12-29
 

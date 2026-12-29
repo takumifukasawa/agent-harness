@@ -68,3 +68,4 @@
 | [0040](0040-handoff-only-when-something-remains.md) | handoff は残すものがあるときだけ書き、4,000 字を目安に減らす。catchup は現状を聞かれたときだけ使う | 採用 | 2026-12-29 |
 | [0041](0041-keep-decisions-small.md) | 決定は蒸し返されそうなものだけ書き、2,000 字を目安に冒頭へ結論を置く | 採用 | 2026-12-29 |
 | [0042](0042-find-and-compact-large-docs.md) | 大きくなった docs を gc で見つけ、docs-compact スキルで縮める | 採用 | 2026-12-29 |
+| [0043](0043-fewer-words-one-place.md) | 手順の文章を減らし、実装役の決まりを自動更新で届く 1 ファイルに置く | 採用 | 2026-12-29 |

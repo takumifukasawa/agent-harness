@@ -39,6 +39,5 @@
 
 ## まだ指針どおりでないところ（2026-12-29）
 
-- 共通ルール・スキル・役割文は約 144 KB ある。減らす準備は [instruction-triage.md](plans/active/instruction-triage.md)、減らす順番は [measure-and-simplify.md](plans/active/measure-and-simplify.md)。
-- 検査を弱める変更は文章で禁じているだけで、見つける検査が無い。
-- 効果の測定が終わるまで、不具合の修正以外の仕組みは足さない。
+- `task-orchestrate` の `threads.md` と機能レーンの節は、まだ手順の文章が多い。スレッドの構成が決まってから減らす（[instruction-triage.md](plans/active/instruction-triage.md)）。
+- 効果の測定が終わるまで、不具合の修正以外の仕組みは足さない。文章を減らすことは先に始めた（[決定 0043](decisions/0043-fewer-words-one-place.md)）。

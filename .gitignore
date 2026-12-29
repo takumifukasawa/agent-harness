@@ -30,6 +30,8 @@
 /.claude/skills/session-handoff/SKILL.md
 /.agents/skills/task-orchestrate/SKILL.md
 /.claude/skills/task-orchestrate/SKILL.md
+/.agents/skills/task-orchestrate/implementer-rules.md
+/.claude/skills/task-orchestrate/implementer-rules.md
 /.agents/skills/task-orchestrate/threads.md
 /.claude/skills/task-orchestrate/threads.md
 /.harness/adapters/claude.settings.fragment.json

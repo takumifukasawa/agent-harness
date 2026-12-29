@@ -1,6 +1,6 @@
 ---
 name: session-catchup
-description: ハーネス導入済みプロジェクトで、現状を聞かれたときや、続きを頼まれたが何をするか決まっていないときに、docs/handoff.md（現在地）と VCS の実態を照合して、短いブリーフィングを返す。発火例 - "現状を教えて", "前回の続きから", "キャッチアップして", "catch me up", "resume where we left off"。頼まれた作業が決まっているときは使わない（AGENTS.md の「セッションの入口と出口」のとおり、関係する項目だけ見て始める）。
+description: ハーネス導入済みプロジェクトで、現状を聞かれたときや、続きを頼まれたが何をするか決まっていないときに、docs/handoff.md（現在地）と VCS の実態を照合して、短いブリーフィングを返す。発火例 - "現状を教えて", "前回の続きから", "キャッチアップして", "catch me up", "resume where we left off"。頼まれた作業が決まっているときは使わない（AGENTS.md の「始めと終わり」のとおり、関係する項目だけ見て始める）。
 ---
 
 # session-catchup — handoff と VCS の照合
