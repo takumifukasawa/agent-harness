@@ -5,6 +5,9 @@ semver: managed ファイルの移動・マーカー形式変更は major、ル�
 
 ## [Unreleased]
 
+- 変更（`task-orchestrate`・共通ルール）: **「スレッド」を、ユーザーが開いて直接話せる独立したセッションに限る**（[決定 0031](docs/decisions/0031-threads-from-main-session.md) の 17）。アプリも CLI も使えないときに窓口の subagent が実装する動きは「代行」と呼び、始める前にユーザーへ伝える。スレッドは、ユーザーから直接受けた依頼と決定を報告に書く。
+- **プロジェクト側で必要な作業**: `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。
+
 ## [2.43.0] - 2026-12-29
 
 - 変更（共通ルール）: **20,000 字を超える doc は全体を読まず、見出しを `grep` して要る節だけ読む**（[決定 0042](docs/decisions/0042-find-and-compact-large-docs.md) の追補）。
