@@ -9,6 +9,7 @@
 |---|---|---|
 | [handoff.md](handoff.md) | 現在地。何が済み / 何が途中 / 次の一手 / 順序制約。active な plan への入口 | 途中の作業・判断待ち・NEXT が変わった時（session-handoff） |
 | [new-machine.md](new-machine.md) | 別の PC で再開する手順。git に乗らないものと、macOS の注意 | 手順が変わった時 |
+| [principles.md](principles.md) | どんなハーネスを目指すか。仕組みや決まりを足す・外すときの基準 | 目指す方向や、足す・外す基準を変えた時 |
 | [architecture.md](architecture.md) | モジュール境界・依存の向き・機械的に強制している不変条件と、その強制手段 | 境界や不変条件を変えた時 |
 | [plans/](plans/README.md) | 数セッションに跨る作業の計画。進捗・決定ログ込み。`active/` と `completed/` | 着手前に作り、進めるごとに追記 |
 | [decisions/](decisions/README.md) | 決定記録（採用案・落選案・理由） | 何かを決めた時 |
