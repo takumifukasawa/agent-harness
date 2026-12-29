@@ -6,7 +6,10 @@ semver: managed ファイルの移動・マーカー形式変更は major、ル�
 ## [Unreleased]
 
 - 変更（`task-orchestrate`・統括）: **検査に 2 回落ちたら、3 回目の前に原因を分ける。上位モデルに替えるのは「難しい」のときだけにする**（[決定 0039](docs/decisions/0039-always-name-the-model.md) の追補）。spec・検査・タスクの大きさが原因なら、先にそれを直す。落ちるたびに、回数と原因を計画の進捗ログに 1 行残す。
-- **プロジェクト側で必要な作業**: `docs/roles/orchestrator.md` の再試行の行は自動では変わらないので、雛形から写す。
+- 変更（共通ルール・`session-catchup`・`session-handoff`）: **handoff は残すものが変わったときだけ書き、catchup は現状を聞かれたときだけ使う**（[決定 0040](docs/decisions/0040-handoff-only-when-something-remains.md)）。`docs/handoff.md` が 5 つの導入先で 9,000 字を超え、読むのも直すのも重くなっていたため。handoff は変わった項目だけを上書きし、4,000 字を超えていたらその回で減らす。
+- **プロジェクト側で必要な作業**:
+  1. `docs/roles/orchestrator.md` の再試行の行は自動では変わらないので、雛形から写す。
+  2. `docs/handoff.md` が 4,000 字を超えていれば、次に `session-handoff` を使うときに減る。数万字あるなら、それだけを頼む session で 1 回整理する。
 
 ## [2.40.0] - 2026-12-29
 

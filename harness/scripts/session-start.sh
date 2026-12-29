@@ -49,4 +49,4 @@ fi
 if [ -d "$ROOT/.harness/state" ] && ls "$ROOT/.harness/state"/*.json >/dev/null 2>&1; then
   echo "[harness] .harness/state/ に進行中の状態あり。progress.json を読む。"
 fi
-echo "[harness] 開始: session-catchup / 終了: session-handoff"
+echo "[harness] 現状を聞かれたら: session-catchup / 残すことがあるとき: session-handoff"

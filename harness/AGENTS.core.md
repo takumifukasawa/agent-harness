@@ -27,8 +27,8 @@
 
 ## セッションの入口と出口
 
-- 作業を始めるとき（質問に答えるだけなら不要）: `.agents/skills/session-catchup/SKILL.md` の手順で現在地を掴む。全 doc を頭から読まない。スキルや `.harness/scripts/` が無ければ配布物が未インストール（clone 直後など。コミットしない）なので、`harness install` を回す。
-- 終了時・`/clear` 前・長い区切り: `.agents/skills/session-handoff/SKILL.md` の手順で `docs/handoff.md`（計画のある機能ブランチの上ではその計画）を更新し、`harness status` の結果を報告する。
+- 作業を始めるとき（質問に答えるだけなら不要）: `docs/handoff.md`（計画のある機能ブランチの上ではその計画）のうち頼まれた作業に関係する項目と、`git status --short` だけを見て始める。handoff と git が食い違えば git を信じる。`.agents/skills/session-catchup/SKILL.md` を使うのは、現状を聞かれたときと、続きを頼まれて何をするか決まっていないときだけ。スキルや `.harness/scripts/` が無ければ配布物が未インストール（clone 直後など。コミットしない）なので、`harness install` を回す。
+- 終えるとき・`/clear` の前: 途中の作業、新しい判断待ち、NEXT の変化（終わった項目を含む）のどれかがあれば、`.agents/skills/session-handoff/SKILL.md` の手順で書き残す。どれも無ければ handoff を更新せずに終える。
 
 ## 検証と報告
 

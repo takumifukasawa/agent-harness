@@ -89,10 +89,10 @@ OpenAI のレイアウト（design-docs / exec-plans / tech-debt-tracker / produ
 
 | 場面 | すること | 理由 |
 |---|---|---|
-| 開始 | `session-catchup`: 索引 → handoff → git 実態（log / status）の順に安く読む | 全 doc を読むとトークンを溶かし古い記述で頭が埋まる。読まないと revert 済みを実装済みと信じる。索引から入り最後に実態と照合する |
+| 開始 | 頼まれた作業に関係する handoff の項目と `git status` だけを見る。現状を聞かれたときと、何をするか決まっていないときだけ `session-catchup`（[決定 0040](docs/decisions/0040-handoff-only-when-something-remains.md)） | 全 doc を読むとトークンを溶かし古い記述で頭が埋まる。handoff と git が食い違えば git を信じる |
 | 作業中 | 決定は `decisions/`、罠は `learnings.md`、合意は spec に**書き戻す**。相対日付は絶対日付に | 原則 2 |
 | 実装後 | `harness check`（`.harness/checks.sh` の検査）。結果は出力ごと報告、スキップは明言。検査を通すために検査を弱めない | 原則 3・4 |
-| 終了 | `session-handoff`: handoff を実態に合わせ、`NEXT` を依存順に、未確定は人間へ。`harness status` で管理ファイルの drift を報告。docs をコミット | 次のセッションが catchup しても VCS と照合してズレない状態にする |
+| 終了 | 途中の作業・判断待ち・NEXT の変化があるときだけ `session-handoff`: 変わった項目を上書きし、4,000 字を超えていれば減らす。docs をコミット | git に残らないことだけを次のセッションに渡す |
 
 ## 5. 大きなタスクの流れ（SmartHR 型）
 
@@ -211,7 +211,7 @@ harness self-install [--dir]      # PATH に置く。Windows は harness.cmd も
 
 - プロジェクトで managed を直した → `diff` → `upstream` → 正本でレビュー・commit → `CHANGELOG.md` に「プロジェクト側で必要な作業」→ `VERSION` → 他プロジェクトで `update`。
 - 破壊的変更（ファイル移動、マーカー形式）は major。
-- managed の改変を放置するのは負債。`session-handoff` が `harness status` で毎回可視化する。
+- managed の改変を放置するのは負債。管理ファイルを触ったセッションは `session-handoff` が `harness status` で可視化し、`doctor` と `gc` も報告する。
 
 ### 隣の `agent-skills` との分担
 
