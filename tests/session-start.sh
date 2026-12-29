@@ -11,6 +11,7 @@
 #   S4: 6 件目以降は出さず「ほか N 件」と言う
 #   S5: 最終更新の行は日付まで
 #   S7: 8,000 字を超える handoff のときだけ、縮め方を 1 行で知らせる（決定 0042）
+#   S8: 既定ブランチの上でだけ、聞かずに縮めるよう言う
 #   S6: 出力が UTF-8 として正しい（マルチバイト文字の途中で切っていない）
 set -u
 
@@ -24,6 +25,7 @@ has()    { printf '%s\n' "$OUT" | grep -qF -- "$1" || errors+=("$2（期待: $1�
 hasnot() { printf '%s\n' "$OUT" | grep -qF -- "$1" && errors+=("$2（出てはいけない: $1）"); }
 
 git init -q "$WORK/p"
+git -C "$WORK/p" symbolic-ref HEAD refs/heads/main
 mkdir -p "$WORK/p/docs"
 cat >"$WORK/p/docs/handoff.md" <<'EOF'
 # handoff
@@ -68,8 +70,17 @@ printf '%s' "$OUT" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1 || errors+=("S6: UT
 hasnot "が大きい"                                       "S7: 小さい handoff では知らせない"
 awk 'BEGIN { for (i = 0; i < 9000; i++) printf "%s", (i % 50 == 49) ? "あ\n" : "あ" }' >>"$WORK/p/docs/handoff.md"
 OUT="$(cd "$WORK/p" && bash "$SCRIPT" 2>&1)"
-has    "docs/handoff.md が大きい（"                      "S7: 大きい handoff を知らせる"
+has    "docs/handoff.md（9431 字） が大きい"             "S7: 大きい handoff を知らせる"
 has    "docs-compact"                                   "S7: 縮め方を言う"
+# S8. 既定ブランチの上では聞かずに縮めさせ、作業ブランチの上では縮めさせない（決定 0042 の追補）。
+awk 'BEGIN { for (i = 0; i < 21000; i++) printf "%s", (i % 50 == 49) ? "あ\n" : "あ" }' >"$WORK/p/docs/learnings.md"
+OUT="$(cd "$WORK/p" && bash "$SCRIPT" 2>&1)"
+has    "聞かずに docs-compact"                          "S8: 既定ブランチでは縮めさせる"
+has    "docs/learnings.md（21420 字）"                  "S8: learnings も知らせる"
+git -C "$WORK/p" symbolic-ref HEAD refs/heads/topic
+OUT="$(cd "$WORK/p" && bash "$SCRIPT" 2>&1)"
+has    "既定ブランチの session に任せる"                "S8: 作業ブランチでは任せる"
+hasnot "聞かずに"                                       "S8: 作業ブランチでは縮めさせない"
 
 if [ ${#errors[@]} -eq 0 ]; then
   echo "PASS session-start"

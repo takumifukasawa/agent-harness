@@ -35,8 +35,20 @@ if [ -f "$HANDOFF" ]; then
     END { if (n > max) print "ほか " (n - max) " 件" }
   ' "$HANDOFF" | sed 's/^/[harness]   /'
   # 大きいときだけ 1 行足す（決定 0042）。字数は UTF-8 の継続バイトを除いて数える。
-  chars="$(LC_ALL=C tr -d '\200-\277' <"$HANDOFF" | wc -c | tr -d ' ')"
-  [ "$chars" -gt 8000 ] && echo "[harness] docs/handoff.md が大きい（${chars} 字）。全体を読まない。頼まれた作業の報告に「docs-compact スキルで減らせる」と 1 行書く。"
+  # 縮めさせるのは既定ブランチの上だけ。作業ブランチごとに縮めると、同じファイルで競合する。
+  doc_chars() { [ -f "$1" ] && LC_ALL=C tr -d '\200-\277' <"$1" | wc -c | tr -d ' ' || echo 0; }
+  big=""
+  chars="$(doc_chars "$HANDOFF")"; [ "$chars" -gt 8000 ] && big="docs/handoff.md（${chars} 字）"
+  chars="$(doc_chars "$ROOT/docs/learnings.md")"; [ "$chars" -gt 20000 ] && big="${big:+$big と }docs/learnings.md（${chars} 字）"
+  if [ -n "$big" ]; then
+    branch="$(git -C "$ROOT" symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+    base="$(git -C "$ROOT" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)"; base="${base#origin/}"
+    case "$branch" in
+      "${base:-main}"|"${base:-master}")
+        echo "[harness] ${big} が大きい。全体を読まない。変更を頼まれた session なら、頼まれた作業を commit した後に、聞かずに docs-compact スキルの「自動で縮めるとき」の手順で縮める。" ;;
+      *) echo "[harness] ${big} が大きい。全体を読まない。縮めるのは既定ブランチの session に任せる。" ;;
+    esac
+  fi
 else
   echo "[harness] docs/handoff.md が無い。session-catchup の前に docs/README.md を確認。"
 fi

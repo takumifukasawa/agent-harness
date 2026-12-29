@@ -5,6 +5,11 @@ semver: managed ファイルの移動・マーカー形式変更は major、ル�
 
 ## [Unreleased]
 
+## [2.42.0] - 2026-12-29
+
+- 変更（`SessionStart` の案内・スキル `docs-compact`）: **大きくなった `docs/handoff.md`（8,000 字超）と `docs/learnings.md`（20,000 字超）は、聞かずに縮める**（[決定 0042](docs/decisions/0042-find-and-compact-large-docs.md) の追補）。既定ブランチの上で変更を頼まれた session が、頼まれた作業を commit した後に、別の commit で行う。作業ブランチの上と、質問に答えるだけの session では行わない。ほかの docs は、今までどおり頼まれたときに縮める。
+- **プロジェクト側で必要な作業**: `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。
+
 ## [2.41.0] - 2026-12-29
 
 - 変更（`task-orchestrate`・統括）: **検査に 2 回落ちたら、3 回目の前に原因を分ける。上位モデルに替えるのは「難しい」のときだけにする**（[決定 0039](docs/decisions/0039-always-name-the-model.md) の追補）。spec・検査・タスクの大きさが原因なら、先にそれを直す。落ちるたびに、回数と原因を計画の進捗ログに 1 行残す。
