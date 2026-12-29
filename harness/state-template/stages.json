@@ -23,8 +23,8 @@
       "_retry_count_doc": "スレッドで進めるときのやり直しの回数。機能レーンでは progress.json の retry_count を使う。",
       "start_commit": null,
       "_start_commit_doc": "タスクを始めたときの git rev-parse HEAD。orchestrator が in_progress にするときに書き、再試行でも変えない。スレッドでは使わない（検査は --since auto）。実装役と orchestrator の harness check --since に渡す（タスクの分だけを検査する。1.11.0）。",
-      "model": "inherit",
-      "_model_doc": "そのエージェントで有効なモデル名を書く（Claude: opus / sonnet / inherit。Codex: codex exec --model に渡す名前、または inherit）。inherit は「起動時に指定しない」の意味で、Claude Code ではサブエージェント既定（CLAUDE_CODE_SUBAGENT_MODEL）になる。設計余地あり → 上位、定型 → 下位。Claude / Codex とも同じ粒度で指定できる。",
+      "model": "<必ず書く: 上位か下位のモデル名>",
+      "_model_doc": "そのエージェントで有効なモデル名を必ず書く（Claude: opus / sonnet。Codex: codex exec --model に渡す名前）。inherit は使わない。データモデル・状態遷移・並行処理を設計するタスクと、原因の分からない不具合・競合状態やタイミングの問題・作ってみないと決められない描画や性能を扱うタスク → 上位、それ以外 → 下位。起動時にも渡す。下位で検査に 2 回落ちたら上位に書き換える。",
       "result": {
         "status": null,
         "commit": null,

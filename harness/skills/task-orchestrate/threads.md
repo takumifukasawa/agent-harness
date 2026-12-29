@@ -55,6 +55,7 @@
 
 - 新しい worktree で始める。分岐元は**ローカルの**既定ブランチ（リモートから切ると、push していない spec と先行タスクが入らない）。
 - 始めたら `stages.json` に `status: "in_progress"` と `thread`（worktree のパス、ブランチ、worker か subagent の ID）を書き、`harness task start <id> --worktree <worktree>` を叩く。
+- `stages.json` の `model` を起動時に渡す。渡せない手段なら、実際に動くモデルを分解案か報告に書く。
 - 指示は `SKILL.md` §2.1 のひな形に、次を足す。`start_commit` は使わず、検査は `--since auto` にする（スレッドのブランチにはそのタスクしか無い）。
 
 ```
@@ -83,7 +84,7 @@
 - 読むのは戻り値（status、commit、questions、report_path、note_for_next）だけ。スレッドの会話、diff、ログの全文は開かない。`report_path` は worktree からの相対パス。
 - 届いたら**すぐに** `result` に書く。タスクの `status` は取り込むまで `in_progress` のまま（`done` にすると、再開したときに未取り込みのタスクが漏れる）。
 - 質問は、spec に答えがあれば節を指して返す。後から小さく直せるものは推奨案で決めて返し、最後の報告に書く。残りは `open_questions` に task_id を付けてためる。
-- **やり直しは、同じスレッドで行う。** 検査の失敗と、差分レビューの小さな指摘は、同じ実装役に続けさせる。同じ理由で 2 回落ちたら、同じ worktree で新しい実装役に替え、落ちた検査の出力と前の report のパスを渡す。回数は `retry_count` に書き、3 回で `blocked` にする。`blocked` に依存しないタスクは続ける。
+- **やり直しは、同じスレッドで行う。** 検査の失敗と、差分レビューの小さな指摘は、同じ実装役に続けさせる。回数は `retry_count` に書く。2 になったら、同じ worktree で**上位モデルの**新しい実装役に替え（`model` も書き換える。`SKILL.md` §2.4）、落ちた検査の出力と前の report のパスを渡す。3 で `blocked` にする。`blocked` に依存しないタスクは続ける。
 
 ## 4. 1 件ずつ取り込む
 
@@ -92,7 +93,7 @@
 1. **完了を確かめる**: `git log --oneline <既定ブランチ>..HEAD` に task_id のコミットがある / `git status --porcelain` が空 / report の先頭に検査の要約があり、検査したコミットが HEAD と同じ / 途中で足した依頼（§2）があれば、その受け入れ条件も report で済んでいる（行き違いで、足す前の報告が届くことがある）。main checkout の `git status --porcelain` も見て、スレッドの変更が漏れていないことを確かめる。欠けていれば §3 のやり直し。
 2. **既定ブランチを取り込む**。取り込む順番が来たこのときに 1 回だけ行う。待っているスレッドには、既定ブランチが進んでも取り込ませない（進むたびに全員が検査し直すと、検査の回数がタスク数の 2 乗で増える）。文書だけの競合は統括が解く（追記型の文書は両方の行を残す）。コードの競合は、マージの途中のまま実装役に渡し、両方の変更の意図を伝えて解かせる。
 3. **検査**: 2 で新しく入ったコミットがあれば、worktree で `harness check --since auto` を回す。無ければ、実装役の結果をそのまま使う。落ちたら §3 のやり直し。
-4. **差分レビュー**: 新しい `reviewer` 1 体に、受け入れ条件と `git diff <既定ブランチ>...HEAD` を渡し、満たしていない条件と不具合だけを報告させる（ユーザーの OK が無いことは指摘にしない。5 で受ける）。文書とテストだけの差分なら省く。
+4. **差分レビュー**: 新しい `reviewer` 1 体（起動時に下位モデルを渡す）に、受け入れ条件と `git diff <既定ブランチ>...HEAD` を渡し、満たしていない条件と不具合だけを報告させる（ユーザーの OK が無いことは指摘にしない。5 で受ける）。文書とテストだけの差分なら省く。
 5. **見せて OK を待つ**（`look_first` のタスクだけ）。変更前と変更後を並べたもの、見る点（`human_check` と report の `見てほしい点:`）、タスク名を見せ、「OK か、直したい点を」と頼む。比較が無ければ見せる前に実装役に撮らせ、撮れない理由があれば、それと実物の開き方を添える。
    - **待つ間も止まらない。** ほかのタスクの取り込みと開始を続ける。待っているタスクを `depends_on` に持つものだけが待つ。同時に見せられるものは 1 通にまとめるが、まとめるために待たない。
    - **OK** なら、見せたコミットを `look_ok` に書いて 6 へ。「見ずに取り込んで」と言われたら `look_ok` に `"skipped"` と書き、最後の報告で見る点を挙げる。返事が無いことを OK とみなさない。
@@ -113,7 +114,7 @@
 - 起動が `agent_session_operation_unknown` で終わったら、返ってきた `--retry-launch` の ID で 1 回だけやり直す。だめなら `orca terminal create` で普通の端末が開くかを見る。それも時間切れなら Orca が端末を開けない状態なので、チャットで始める。
 - **チャットで始める**（端末が要らない）: worktree は subagent の場合と同じ手順で自分で切り、`orca agent launch --agent claude --surface chat --worktree path:<worktree> --prompt <依頼>`。終わったかは `agent show <ID>` の `state`、報告は `agent read <ID>`、やり直しは `agent send <ID>` で送り、`agent wait <request-id>` で待つ（`wait` は最初の依頼には使えない）。
 - Task の `--deps` は使わない（worker が終わった時点で次が始まり、取り込みを待たない）。順番は §2 で決める。
-- 戻り値の 5 項目を `worker_done` の本文に書かせる。やり直しは `send --to dispatch:<id>`。`--model` は、ユーザーが指定したか了承したときだけ付ける。
+- 戻り値の 5 項目を `worker_done` の本文に書かせる。やり直しは `send --to dispatch:<id>`。`--model` に `stages.json` の `model` を渡す。
 - 動いているかは `orchestration worker-show` で見る。
 
 **subagent（Claude Code の場合）**

@@ -20,16 +20,18 @@
 
 2026-12-28〜29: 導入先のアプリの「検査が重い・取り込みが遅い」を、ハーネス側（2.34.0〜2.38.0。決定 0035〜0038）とアプリ側に分けて直した。どちらも main に入っている。効いたかはまだ測っていない（NEXT の 1）。それまで、不具合の修正以外の仕組みは足さない（NEXT の 2）。見た目が変わるものは、小さな修正も含めてすべて取り込む前に見せることにした（2.39.0。決定 0031 の 16。上の 2026-12-28 の段落の「取り込んだ後」は、音だけに残る）。
 
+2026-12-29: 導入先のアプリの session の依頼で、`task-orchestrate` のタスクごとの `model` を必ず書いて起動時に渡す形にした（2.40.0。決定 0039）。下位で 2 回落ちたら 3 回目は上位にする。文の決まりだけで、仕組みは足していない。
+
 ## 状態
 
 | 項目 | 状態 | 出典 |
 |---|---|---|
-| ブランチ | `main`（2.39.0）。origin との差は出典のコマンドで確かめる | `git status -sb` |
-| VERSION | 2.39.0 | `VERSION`, `CHANGELOG.md` |
+| ブランチ | `main`（2.40.0）。origin との差は出典のコマンドで確かめる | `git status -sb` |
+| VERSION | 2.40.0 | `VERSION`, `CHANGELOG.md` |
 | 検査 | 全件 pass が期待値。リリース前は `--full` | `bash .harness/bin/harness check --full` |
 | `harness doctor` | FAIL 0 が期待値 | `bash .harness/bin/harness doctor` |
 | 導入コピーの drift | なし | `bash .harness/bin/harness status` |
-| 決定 | 0001〜**0038** | `docs/decisions/README.md` |
+| 決定 | 0001〜**0039** | `docs/decisions/README.md` |
 | 計画 | `docs/plans/active/` に 5 件（auto-update / check-speed-2 / payload-containment / push-review-project-criteria / task-test-scope）。このセッションでは触っていない | `ls docs/plans/active/` |
 | 技術負債 | 未着手は表の「未着手」の行 | `docs/tech-debt.md` |
 
