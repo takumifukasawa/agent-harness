@@ -5,6 +5,16 @@ semver: managed ファイルの移動・マーカー形式変更は major、ル�
 
 ## [Unreleased]
 
+## [2.43.0] - 2026-12-29
+
+- 変更（共通ルール）: **20,000 字を超える doc は全体を読まず、見出しを `grep` して要る節だけ読む**（[決定 0042](docs/decisions/0042-find-and-compact-large-docs.md) の追補）。
+- 変更（共通ルール）: **20,000 字を超える spec・設計・規律の doc に新しい節を足すときは、別ファイルに書いて索引の 1 行だけを足す。** 今ある節の変更は、今までどおりその場で直す。
+- 追加（スキル `docs-compact`）: 大きい spec・設計・規律を、文を変えずに分ける手順。
+- **プロジェクト側で必要な作業**:
+  1. `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。
+  2. すでに大きい spec や設計があれば、進行中の作業が少ないときに「docs-compact で `<doc>` を分けて」と 1 回頼む。
+  3. プロジェクトの `AGENTS.md` やスキルに、大きい doc を「全体を読む」と書いてあれば、要る節だけを読む形に直す。
+
 ## [2.42.0] - 2026-12-29
 
 - 変更（`SessionStart` の案内・スキル `docs-compact`）: **大きくなった `docs/handoff.md`（8,000 字超）と `docs/learnings.md`（20,000 字超）は、聞かずに縮める**（[決定 0042](docs/decisions/0042-find-and-compact-large-docs.md) の追補）。既定ブランチの上で変更を頼まれた session が、頼まれた作業を commit した後に、別の commit で行う。作業ブランチの上と、質問に答えるだけの session では行わない。ほかの docs は、今までどおり頼まれたときに縮める。
