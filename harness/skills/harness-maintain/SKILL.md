@@ -34,4 +34,4 @@ description: agent-harness を導入したプロジェクトで、ハーネス�
 
 ## D. 腐敗の掃除（gc）
 
-`harness gc` の出力（handoff の鮮度、as-of 日付の化石、索引と実体の食い違い、drift、放置された state）を見て、直すか捨てるかを決める。古い doc は全部直す対象ではない。役割を終えた doc は「現状の正がどこか」だけ明示して残す。
+`harness gc` の出力（handoff の鮮度、as-of 日付の化石、索引と実体の食い違い、drift、放置された state）を見て、直すか捨てるかを決める。古い doc は全部直す対象ではない。役割を終えた doc は「現状の正がどこか」だけ明示して残す。大きすぎる docs は `docs-compact` スキルで縮める。

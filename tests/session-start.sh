@@ -10,6 +10,7 @@
 #   S3: 字下げした行（項目の下の箇条書き）と空の項目（`1.` だけ）は数えない
 #   S4: 6 件目以降は出さず「ほか N 件」と言う
 #   S5: 最終更新の行は日付まで
+#   S7: 8,000 字を超える handoff のときだけ、縮め方を 1 行で知らせる（決定 0042）
 #   S6: 出力が UTF-8 として正しい（マルチバイト文字の途中で切っていない）
 set -u
 
@@ -63,6 +64,12 @@ has    "[harness] docs/handoff.md 最終更新: 2026-12-10" "S5: 日付"
 hasnot "長い要約"                                       "S5: 日付の後ろは出さない"
 [ "$(printf '%s\n' "$OUT" | grep -c '^\[harness\]   [0-9]\.$')" = 0 ] || errors+=("S3: 空の項目を出した")
 printf '%s' "$OUT" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1 || errors+=("S6: UTF-8 として不正")
+
+hasnot "が大きい"                                       "S7: 小さい handoff では知らせない"
+awk 'BEGIN { for (i = 0; i < 9000; i++) printf "%s", (i % 50 == 49) ? "あ\n" : "あ" }' >>"$WORK/p/docs/handoff.md"
+OUT="$(cd "$WORK/p" && bash "$SCRIPT" 2>&1)"
+has    "docs/handoff.md が大きい（"                      "S7: 大きい handoff を知らせる"
+has    "docs-compact"                                   "S7: 縮め方を言う"
 
 if [ ${#errors[@]} -eq 0 ]; then
   echo "PASS session-start"

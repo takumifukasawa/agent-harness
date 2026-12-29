@@ -5,11 +5,17 @@ semver: managed ファイルの移動・マーカー形式変更は major、ル�
 
 ## [Unreleased]
 
+## [2.41.0] - 2026-12-29
+
 - 変更（`task-orchestrate`・統括）: **検査に 2 回落ちたら、3 回目の前に原因を分ける。上位モデルに替えるのは「難しい」のときだけにする**（[決定 0039](docs/decisions/0039-always-name-the-model.md) の追補）。spec・検査・タスクの大きさが原因なら、先にそれを直す。落ちるたびに、回数と原因を計画の進捗ログに 1 行残す。
 - 変更（共通ルール・`session-catchup`・`session-handoff`）: **handoff は残すものが変わったときだけ書き、catchup は現状を聞かれたときだけ使う**（[決定 0040](docs/decisions/0040-handoff-only-when-something-remains.md)）。`docs/handoff.md` が 5 つの導入先で 9,000 字を超え、読むのも直すのも重くなっていたため。handoff は変わった項目だけを上書きし、4,000 字を超えていたらその回で減らす。
+- 変更（共通ルール・決定の雛形）: **決定は、後で蒸し返されそうなものだけを書き、2,000 字を目安に、冒頭へ今有効な「結論」を置く**（[決定 0041](docs/decisions/0041-keep-decisions-small.md)）。決定を読む量が handoff の約 3 倍になっていた導入先があったため。
+- 追加（スキル `docs-compact`、`harness gc` の項目 14、`SessionStart` の案内）: **大きくなった docs を見つけて縮める**（[決定 0042](docs/decisions/0042-find-and-compact-large-docs.md)）。`gc` は 8,000 字を超える `docs/handoff.md` と、20,000 字を超える docs を報告する。`handoff.md` が大きければ session の開始時に 1 行出す。スキルは、測り方、文書の種類ごとの縮め方、事実を失っていないかの確かめ方を持つ。
 - **プロジェクト側で必要な作業**:
   1. `docs/roles/orchestrator.md` の再試行の行は自動では変わらないので、雛形から写す。
-  2. `docs/handoff.md` が 4,000 字を超えていれば、次に `session-handoff` を使うときに減る。数万字あるなら、それだけを頼む session で 1 回整理する。
+  2. `docs/handoff.md` が 4,000 字を超えていれば、次に `session-handoff` を使うときに減る。数万字あるなら、「docs-compact で docs を縮めて」と 1 回頼む。
+  3. `docs/decisions/README.md` は自動では変わらないので、書き方の 4 行とテンプレートの「結論」を雛形から写す。既存の決定は書き直さず、よく開く長いものにだけ「結論」を足す。
+  4. `bash .harness/bin/harness update`（2.7.0 以降なら session の開始時に自動で上がる）。
 
 ## [2.40.0] - 2026-12-29
 

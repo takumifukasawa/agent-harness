@@ -11,7 +11,7 @@
 
 | 項目 | 状態 | 出典 |
 |---|---|---|
-| バージョンと push | main に未リリースの変更がある | `VERSION`、`CHANGELOG.md` の Unreleased、`git status -sb` |
+| バージョンと push | 出典のコマンドで確かめる | `VERSION`、`CHANGELOG.md` の Unreleased、`git status -sb` |
 | 検査と導入コピー | 全件 pass、FAIL 0、drift なしが期待値 | `harness check --full`、`harness doctor`、`harness status` |
 | 計画 | 進行中と試用待ち | `docs/plans/active/` |
 

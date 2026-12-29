@@ -958,6 +958,32 @@ setup_lane_detached() {
 }
 scenario "G44: 切り離された HEAD では黙らない" setup_lane_detached expect_lane_reported
 
+# ---------------------------------------------------------------- 項目 14: 大きすぎる docs（決定 0042）
+fill() { awk -v n="$2" 'BEGIN { for (i = 0; i < n; i++) printf "%s", (i % 50 == 49) ? "あ\n" : "あ" }' >>"$1"; } # <file> <字数>
+
+# G45. 大きい handoff は WARN、ほかの大きい docs は 1 行の INFO。completed/ は見ない。
+setup_big_docs() {
+  new_proj || return 1
+  mkdir -p "$PROJ/docs/spec" "$PROJ/docs/plans/completed"
+  fill "$PROJ/docs/handoff.md" 9000; fill "$PROJ/docs/spec/big.md" 21000; fill "$PROJ/docs/plans/completed/old.md" 21000
+}
+expect_big_docs() {
+  run_gc
+  expect_out 'WARN +docs/handoff\.md が大きい（9[0-9]{3} 字）'
+  expect_out 'INFO +20,000 字を超える docs が 1 件: docs/spec/big\.md（21[0-9]{3} 字）'
+  expect_not_out 'completed/old\.md（'
+  expect_code 0
+}
+scenario "G45: 大きすぎる handoff と docs を字数つきで報告し、completed は見ない" setup_big_docs expect_big_docs
+
+# G46. byte 数では超えても、字数で超えていなければ言わない（日本語は 1 字 3 byte）。
+setup_not_big_docs() {
+  new_proj || return 1; mkdir -p "$PROJ/docs/spec"
+  fill "$PROJ/docs/handoff.md" 7000; fill "$PROJ/docs/spec/mid.md" 15000
+}
+expect_not_big_docs() { run_gc; expect_not_out 'が大きい'; expect_not_out '字を超える docs'; expect_code 0; }
+scenario "G46: byte 数だけが閾値を超えた docs は報告しない" setup_not_big_docs expect_not_big_docs
+
 # ================================================================ 集計
 echo
 echo "tests/gc.sh: pass=$passed fail=$failed"

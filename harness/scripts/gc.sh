@@ -35,6 +35,8 @@
 #      再開した）。docs/spec/README.md 自身は対象外。docs/spec/README.md が無い、または
 #      表の体をなしていない（区切り行 `|---|` が無い）プロジェクトでは何も言わない
 #      （配布先が spec を表形式の索引で持つとは限らない。項目 3 と作法を揃える）
+#  14. 大きすぎる docs（決定 0042）。handoff.md が 8,000 字超なら WARN。ほかの docs/**/*.md が 20,000 字超なら、
+#      大きい順に 5 件までを 1 行の INFO にまとめる。plans/completed/ は読まれないので見ない
 set -u
 
 DAYS=14; STRICT=0; COMMITS=10; handoff_anchor=""
@@ -410,6 +412,21 @@ if [ -d "$DOCS/spec" ] && [ -f "$DOCS/spec/README.md" ] && grep -qE '^\|[-:| ]+\
     [ "$rel" = "README.md" ] && continue
     grep -qF "($rel" "$DOCS/spec/README.md" || report WARN "docs/spec/$rel が spec の索引（docs/spec/README.md）に無い" "docs/spec/README.md の表に行を足す（索引に無い spec は次のセッションから見落とされる）"
   done < <(find "$DOCS/spec" -maxdepth 1 -name '*.md' | sort)
+fi
+
+# 14. 大きすぎる docs（決定 0042）。字数は UTF-8 の継続バイトを除いて数える（wc -m は locale しだいで byte 数になる）。
+doc_chars() { LC_ALL=C tr -d '\200-\277' <"$1" | wc -c | tr -d ' '; }
+if [ -f "$DOCS/handoff.md" ]; then
+  c="$(doc_chars "$DOCS/handoff.md")"
+  [ "$c" -gt 8000 ] && report WARN "docs/handoff.md が大きい（${c} 字）" "docs-compact スキルで減らす（目安 4,000 字）"
+fi
+# 先に byte 数で絞る（1 字は 1 byte 以上なので、20,000 byte 以下なら 20,000 字以下）。
+big="$(find "$DOCS" -name '*.md' -size +20000c ! -path "$DOCS/plans/completed/*" ! -path "$DOCS/handoff.md" | while IFS= read -r f; do
+  c="$(doc_chars "$f")"; [ "$c" -gt 20000 ] && printf '%s %s\n' "$c" "$f"
+done | sort -rn)"
+if [ -n "$big" ]; then
+  report INFO "20,000 字を超える docs が $(printf '%s\n' "$big" | wc -l | tr -d ' ') 件: $(printf '%s\n' "$big" | head -5 | sed -E 's/^([0-9]+) (.*)$/\2（\1 字）/' | tr '\n' ' ')" \
+    "よく読まれるものから docs-compact スキルで縮めるか分ける（読まれないものはそのままでよい）"
 fi
 
 # 読めなかった日付は必ず出す。日付判定が効いていないまま「問題なし」と言うのが一番害が大きい

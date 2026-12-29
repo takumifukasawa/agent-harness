@@ -60,7 +60,7 @@
 ├── AGENTS.md                 # 管理ブロック（地図 + 共通ルール、60 行以内）+ プロジェクト自由記述
 ├── CLAUDE.md                 # "@AGENTS.md" の 1 行（Claude アダプタ）
 ├── <subdir>/AGENTS.md        # パス限定の規律（プロジェクトが置く）。隣に CLAUDE.md が自動生成される
-├── .agents/skills/           # session-catchup / session-handoff / harness / harness-maintain
+├── .agents/skills/           # session-catchup / session-handoff / harness / harness-maintain / docs-compact
 ├── .claude/skills/, .claude/agents/   # Claude 用コピーと生成物
 ├── .githooks/pre-commit      # 速い検査だけ回す入口（2.0.0 から seed＝コミットする。決定 0016）
 ├── .githooks/pre-push        # 公開リポジトリへの push の関門の入口（同じくコミットする。決定 0028）

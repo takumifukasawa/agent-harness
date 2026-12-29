@@ -34,6 +34,9 @@ if [ -f "$HANDOFF" ]; then
     }
     END { if (n > max) print "ほか " (n - max) " 件" }
   ' "$HANDOFF" | sed 's/^/[harness]   /'
+  # 大きいときだけ 1 行足す（決定 0042）。字数は UTF-8 の継続バイトを除いて数える。
+  chars="$(LC_ALL=C tr -d '\200-\277' <"$HANDOFF" | wc -c | tr -d ' ')"
+  [ "$chars" -gt 8000 ] && echo "[harness] docs/handoff.md が大きい（${chars} 字）。全体を読まない。頼まれた作業の報告に「docs-compact スキルで減らせる」と 1 行書く。"
 else
   echo "[harness] docs/handoff.md が無い。session-catchup の前に docs/README.md を確認。"
 fi
