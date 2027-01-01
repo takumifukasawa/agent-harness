@@ -49,7 +49,7 @@ npm が `package-lock.json` だけをコミットして `node_modules` をコミ
 | seed（`docs/` の雛形、`.harness/checks.sh`） | コミットする（一度入れたらプロジェクトの持ち物） |
 | `CLAUDE.md` | コミットする（managed だが、プロジェクトが書いた内容を残す特別扱い。gitignore するとその内容が消える） |
 | `.claude/settings.json` | コミットする（manifest に載らないマージ方式で、プロジェクトの設定と同居する） |
-| `AGENTS.md` の管理ブロック | 未確定（計画の未確定事項） |
+| `AGENTS.md` の管理ブロック | コミットする（[0044](0044-keep-common-rules-in-agents-md.md)） |
 | 上記以外の managed / generated（CLI、スクリプト、スキル、役割ファイル、`.githooks/`、`.codex/hooks.json` など） | **gitignore する** |
 
 コマンドは役割で 2 つに分ける。
