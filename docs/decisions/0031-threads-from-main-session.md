@@ -93,6 +93,8 @@
 
 docs で分かっていること（Projects の cloud thread。2026-12-27 確認）: リモートの既定ブランチから始まる。リポジトリの hook と権限の設定は効かない。成果は PR で戻る。使用量はプランで共有する。加えて、ハーネスの配布物は gitignore なので clone には無い。
 
+（2027-01-03 追記: `claude --cloud` の会話ではリポジトリの hook が働いた。その準備は [0045](0045-check-unknown-names-at-push.md)。ここで書いた Projects の cloud thread とは別のもの。）
+
 次の 3 つが決まったら入れる: 環境の setup での `harness install`、PR のブランチを手元に取って `threads.md` §4 の 2〜6 を回す手順、push の扱い。
 
 ## 見直す条件

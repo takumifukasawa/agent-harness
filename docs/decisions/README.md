@@ -70,3 +70,4 @@
 | [0042](0042-find-and-compact-large-docs.md) | 大きくなった docs を gc で見つけ、docs-compact スキルで縮める | 採用 | 2026-12-29 |
 | [0043](0043-fewer-words-one-place.md) | 手順の文章を減らし、実装役の決まりを自動更新で届く 1 ファイルに置く | 採用 | 2026-12-29 |
 | [0044](0044-keep-common-rules-in-agents-md.md) | 共通ルールは `AGENTS.md` の管理ブロックに置いたままにし、別ファイルに分けない | 採用 | 2027-01-01 |
+| [0045](0045-check-unknown-names-at-push.md) | 公開の push は、誰も確認していない名前が残っていれば止める。クラウドでも同じ関門を動かす | 採用 | 2027-01-03 |

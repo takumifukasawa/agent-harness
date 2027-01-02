@@ -1,7 +1,7 @@
 # 0028: 公開リポジトリへの push は、git の pre-push hook で止める
 
 - 日付: 2026-12-23
-- 状態: 採用（2.15.0）
+- 状態: 採用（2.15.0）。採用案の 3 の確認の記録（`--reviewed`）と 4 の範囲の決め方、クラウドでの公開の判定は [0045](0045-check-unknown-names-at-push.md) で改めた
 - 関連: [0014](0014-push-gate-checks-security-review.md)（エージェントの push の関門）、[0016](0016-commit-the-pre-commit-entry.md)（コミットする入口）、[0010](0010-stop-building-plumbing.md)（実害を踏んでから足す）
 
 ## 背景

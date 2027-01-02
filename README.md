@@ -37,7 +37,8 @@ curl -fsSL https://raw.githubusercontent.com/takumifukasawa/agent-harness/main/b
 `.githooks/pre-commit` だけコミットするのは、`git worktree add` で作った作業ツリーでも検査を飛ばさないため（[決定 0016](docs/decisions/0016-commit-the-pre-commit-entry.md)）。`core.hooksPath`（`.githooks`）は相対パスで、設定は作業ツリー間で共有されるので、新しい作業ツリーではその作業ツリーの `.githooks` が使われる。そこで検査ランナーがまだ無ければ（install 前）、フックは黙って通さずにコミットを止め、そのまま回せる直し方（`cd <作業ツリー> && bash <main の作業ツリー>/.harness/bin/harness install`）を出す。Claude Code で開いたときは、SessionStart hook が main の作業ツリーから同じ版の配布物を写す（[決定 0019](docs/decisions/0019-bootstrap-worktree-from-main.md)。main に同じ版が入っているときだけ。写せなければ画面に直し方を出す）。
 
 - clone した直後は `core.hooksPath` がまだ設定されていない（ローカルの設定なので clone では来ない）。最初に `harness install` を回す。
-- **公開リポジトリへの push には条件がある**（2.15.0。[決定 0028](docs/decisions/0028-public-push-gate-in-git-pre-push.md)）。push 先が公開か、公開かどうかを確認できないとき、秘密情報・登録済みの語が見つかるか、未登録の固有名詞の候補を確認した記録が無ければ、`.githooks/pre-push` が止めて直し方を出す。leak-audit スキル、Python 3.8 以上、gitleaks が要る。ターミナルからの push にも効くが、`--no-verify` では迂回できる（うっかりを防ぐもので、境界ではない）。
+- **公開リポジトリへの push には条件がある**（2.15.0。[決定 0028](docs/decisions/0028-public-push-gate-in-git-pre-push.md)）。push 先が公開か、公開かどうかを確認できないとき、秘密情報・登録済みの語か、誰も確認していない名前の候補が push する範囲にあれば、`.githooks/pre-push` が止めて直し方を出す（[決定 0045](docs/decisions/0045-check-unknown-names-at-push.md)）。範囲は、push 先の既定ブランチの `.harness/checks.sh` に書いた `PUSH_BASES`（無ければ既定ブランチ）にまだ無いコミット。leak-audit スキル、Python 3.8 以上、gitleaks、uv が要る。ターミナルからの push にも効くが、`--no-verify` では迂回できる（うっかりを防ぐもので、境界ではない）。
+- **クラウドの会話（`claude --cloud`）では、SessionStart hook が配布物と検査の道具を入れる。** 失敗すると push できない。導入先の `.harness/checks.sh` の先頭に `CLOUD_NO_PROMPTS=always` を書くと、質問の画面と承認の要求を断り、質問を文章で書いて返答を終えさせる（別のアプリからクラウドの会話を操作するとき向け）。
 - 2.0.0 より前のコミット（フックがコミットされていない）を checkout した作業ツリーでは、相変わらずフックが無く検査は飛ぶ。古い分岐点から作業ツリーを作るときは、先に main を取り込む。
 
 配った物に何か混入していても、導入先の履歴に残るのは manifest のコミットハッシュだけで、次の `install` / `update` で消える。

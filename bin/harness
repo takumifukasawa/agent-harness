@@ -1261,6 +1261,8 @@ AUTOUPDATE_REL=".harness/state/autoupdate"   # gitignore（.harness/state/）
 # 上げない理由を 1 行で出して 0。上げてよければ 1。
 autoupdate_disabled() {
   if [ "${HARNESS_AUTOUPDATE:-1}" = 0 ]; then echo "HARNESS_AUTOUPDATE=0"; return 0; fi
+  # クラウドは manifest に固定したバージョンを入れる（cloud-setup.sh。決定 0045）。上げると作業ブランチに更新が混ざる
+  if [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then echo "クラウドの会話（手元で上げる）"; return 0; fi
   if [ -f "$ROOT/.harness/autoupdate.off" ]; then echo ".harness/autoupdate.off がある"; return 0; fi
   if [ -f "$ROOT/bin/harness" ] && [ -d "$ROOT/harness" ] && [ -f "$ROOT/VERSION" ]; then
     echo "agent-harness 自身のリポジトリ（bash bin/harness update で上げる）"; return 0

@@ -1,7 +1,7 @@
 # 0032: 自分の非公開リポジトリの名前は、登録しなくても公開の push で止める
 
 - 日付: 2026-12-27
-- 状態: 採用（2.23.0）
+- 状態: 採用（2.23.0）。落選にした「hook の中で候補出しを回す」は [0045](0045-check-unknown-names-at-push.md) で採用した
 - 関係: [0028](0028-public-push-gate-in-git-pre-push.md)、[0014](0014-push-gate-checks-security-review.md) の 2.22.0 の追補
 
 ## 背景

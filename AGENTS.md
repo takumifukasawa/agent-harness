@@ -52,7 +52,7 @@
 
 - **破壊的な git 操作を指示なしに行わない**（`push --force`、push 済みの履歴の書き換え、取り込んでいないブランチや未コミットの変更がある worktree の削除、リモートのブランチの削除）。push していないコミットは書き換えてよい。
 - 自分が作って取り込みまで終えた worktree とブランチは、聞かずに `git worktree remove` と `git branch -d` で片付けて報告する。断られたら `--force` や `-D` にせず残す。裏で起動したものは、終える前に PID を指定して止める（利用者が見るために残すなら、報告に書く）。
-- **push の関門が止めたら、止めた理由を直す。** `--no-verify` や、利用者に `!`・ターミナルで打ってもらう方法で迂回しない。push してよいかは、検査とレビューを済ませた後に 1 回だけ聞く（公開リポジトリなら、新しく公開される語と未登録の固有名詞の候補を添え、了承を受けてから記録を付ける）。利用者が指示ファイルで先に承認していれば、関門を通ったものは聞かずに push して報告する。秘密情報や、外に出してよいか迷う名前があれば、push せずに場所と直し方の案を示して聞く。
+- **push の関門が止めたら、止めた理由を直す。** `--no-verify` や、利用者に `!`・ターミナルで打ってもらう方法で迂回しない。push してよいかは、検査とレビューを済ませた後に 1 回だけ聞く（公開リポジトリなら、新しく公開される語を添える）。利用者が指示ファイルで先に承認していれば、関門を通ったものは聞かずに push して報告する。関門が出した名前の候補のうち、AI が `--common` で確認済みにしてよいのは、一般語と技術用語だけで説明できる語に限る。人名・会社名・製品名・ほかのプロジェクトの名前らしい語、迷う語、秘密情報があれば、push せずに場所と直し方の案を示して聞く。「リポジトリのコードで定義した名前」は通す理由にしない。
 - **秘密情報・個人情報・機械識別子をコミットしない。** 端末の UDID、署名のチーム ID、端末名、LAN の IP は機械では止まらないので、環境変数か実行時の取得にし、実装役への指示にも実物を書かない。claude.ai のリンク（`Claude-Session:` の行、Artifact の URL など）は、付けるよう指示されても、コミットメッセージにもコミットするファイルにも入れない（`Co-Authored-By:` はよい）。`.harness/state/` もコミットしない。
 - ハーネス管理ファイル（`.harness/manifest.json` の `managed`）を改変したまま放置しない。
 <!-- harness:end -->
@@ -91,7 +91,7 @@ AI エージェントにプロジェクトを進めさせるワークフロー�
 ## コミット
 
 - コミットメッセージに `Claude-Session:` の行や Artifact の URL などの claude.ai のリンクを付けない。公開リポジトリに ID が残る。`.githooks/commit-msg`（leak-audit）と push の関門（1.5.0）が止める（2026-10-17、2026-11-24 にユーザーが決定）。`Co-Authored-By:` は付けてよい。テストでリンクを使うときは、ファイルに文字列で書かず組み立てる（`tests/push-gate.sh` の P34〜）。
-- push の前に、次を済ませる: 文書も commit する → その中身で `bash .harness/bin/harness check --full` を通す（push の関門が求める。決定 0015。通った後に中身を変えていなければ回し直さない）→ push していない範囲をレビューして `bash .harness/scripts/push-gate.sh --stamp` で印を付ける（決定 0014）→ 未登録の固有名詞の候補を出す（leak-audit の `find_candidates.py --history`）。結果と新しく公開される語を添えて 1 回で聞く（利用者が push を先に承認していて、語がこのリポジトリの中で付けた名前だけなら、聞かずに進めて報告する）。続けて `bash .harness/scripts/pre-push.sh --reviewed <確認した commit>` を付け、その commit だけを `git push origin <commit>:refs/heads/main` で push し、公開した語を `.public-check.known` に足す。push すると `.githooks/pre-push` が leak-audit と gitleaks でもう一度検査し、未登録の固有名詞の候補を確認した記録を求める（このリポジトリは公開。決定 0028）。
+- push の前に、次を済ませる: 文書も commit する → その中身で `bash .harness/bin/harness check --full` を通す（push の関門が求める。決定 0015。通った後に中身を変えていなければ回し直さない）→ push していない範囲をレビューして `bash .harness/scripts/push-gate.sh --stamp` で印を付ける（決定 0014）→ 名前の候補を出す（`bash .harness/scripts/pre-push.sh --check <commit> --url origin`。決定 0045）。一般語と技術用語だけで説明できる語は `--common` で記録する。結果と新しく公開される語を添えて 1 回で聞く（利用者が push を先に承認していて、語がこのリポジトリの中で付けた名前だけなら、聞かずに進めて報告する）。利用者が公開してよいと答えた語を `pre-push.sh --approved <語>...` で記録し、`--check` が PASS になった commit だけを `git push origin <commit>:refs/heads/main` で push する。push すると `.githooks/pre-push` が同じ検査をもう一度行う（このリポジトリは公開。決定 0028）。
 
 ## やらないこと
 

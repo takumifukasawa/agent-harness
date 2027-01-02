@@ -9,6 +9,7 @@
 /.harness/bin/harness
 /.harness/bin/harness.cmd
 /.harness/scripts/check.sh
+/.harness/scripts/cloud-setup.sh
 /.harness/scripts/doctor.sh
 /.harness/scripts/gc.sh
 /.harness/scripts/pre-push.sh

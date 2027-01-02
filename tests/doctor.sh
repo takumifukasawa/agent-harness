@@ -1358,6 +1358,9 @@ expect_push_full_check_info() {
   printf '%s\n' 'PUSH_FULL_CHECK=always' >>"$PROJ/.harness/checks.sh"
   run_doctor
   expect_out '^INFO  push の前の harness check --full: 求める（.harness/checks.sh の PUSH_FULL_CHECK=always）'
+  printf '%s\n' 'PUSH_FULL_CHECK=base' >>"$PROJ/.harness/checks.sh"
+  run_doctor
+  expect_out '^INFO  push の前の harness check --full: 基点のブランチへの push だけ求める'
   git -C "$PROJ" config harness.pushRequiresCheck false
   run_doctor
   expect_out '^INFO  push の前の harness check --full: 求めない（git config harness.pushRequiresCheck false'

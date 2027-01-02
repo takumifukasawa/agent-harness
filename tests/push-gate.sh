@@ -191,6 +191,19 @@ g -C "$W" config harness.pushRequiresCheck false
 run_gate "git push";                       expect "P44: git config harness.pushRequiresCheck false なら PUSH_FULL_CHECK=always より優先して求めない" allow
 g -C "$W" config --unset harness.pushRequiresCheck
 
+# ---- PUSH_FULL_CHECK=base: 基点のブランチへの push のときだけ記録を求める（決定 0045）----
+BASE_CHECKS() { printf '%s\n' 'PUSH_FULL_CHECK=base' "$@" 'check on "src/" "src" "true"' >"$W/.harness/checks.sh"; }
+BASE_CHECKS
+run_gate "git push origin HEAD:work";      expect "P70: base なら、作業ブランチへの push には求めない" allow
+run_gate "git push origin HEAD:main";      expect "P71: base でも、既定ブランチへの push には求める" deny 'フルの検査が通っていない'
+run_gate "git push origin HEAD:refs/heads/main"; expect "P72: refs/heads/ を付けた書き方も基点とみなす" deny 'フルの検査が通っていない'
+run_gate "git push";                       expect "P73: refspec の無い push は今のブランチ（main）で決める" deny 'フルの検査が通っていない'
+run_gate "git push --all";                 expect "P74: push 先を決められなければ求める" deny
+BASE_CHECKS 'PUSH_BASES="trunk stage4"'
+run_gate "git push origin HEAD:stage4";    expect "P75: PUSH_BASES のブランチへの push には求める" deny 'フルの検査が通っていない'
+run_gate "git push origin HEAD:main";      expect "P76: PUSH_BASES に無いブランチへの push には求めない" allow
+run_gate "git push origin HEAD:work HEAD:trunk"; expect "P77: 1 つでも基点があれば求める" deny 'フルの検査が通っていない'
+
 # ---- 1.9.1: 関門は push するものだけを見る（worktree を共有する別の作業場のブランチで止めない）----
 rm -rf "$W/.harness"
 stamp

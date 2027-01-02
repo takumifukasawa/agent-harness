@@ -36,14 +36,28 @@ set -u
 
 STAMP_NAME="harness-push-reviewed"
 
-# push の前にフルの検査を求めるか（always / never）。git config > checks.sh の PUSH_FULL_CHECK > 既定 never（2.8.0）。
+# push の前にフルの検査を求めるか（always / base / never）。git config > checks.sh の PUSH_FULL_CHECK > 既定 never（2.8.0）。
 # checks.sh は source しない（check() が走る）。行頭の PUSH_FULL_CHECK=… だけを読む。
 push_full_check_mode() { # <作業ツリー>
   local v
   v="$(git -C "$1" config --get harness.pushRequiresCheck 2>/dev/null || true)"
   case "$v" in true) echo always; return ;; false) echo never; return ;; esac
   v="$(sed -n 's/^[[:space:]]*PUSH_FULL_CHECK=["'"'"']\{0,1\}\([a-z]*\).*/\1/p' "$1/.harness/checks.sh" 2>/dev/null | tail -1)"
-  case "$v" in always) echo always ;; *) echo never ;; esac
+  case "$v" in always|base) echo "$v" ;; *) echo never ;; esac
+}
+
+# PUSH_FULL_CHECK=base のとき、push 先のブランチが基点（PUSH_BASES。無ければ既定ブランチ）かどうか（決定 0045）。
+# push 先を 1 つずつ決められない push（--all、タグ、detached HEAD など）は基点への push とみなす（求める側に倒す）。
+pushes_to_base() { # <リポジトリ> <push 先のブランチ（空白区切り）| *>
+  local bases b d
+  [ "$2" != "*" ] && [ -n "$2" ] || return 0
+  bases="$(sed -n 's/^[[:space:]]*PUSH_BASES=["'"'"']\{0,1\}\([^"'"'"'#]*\).*/\1/p' "$1/.harness/checks.sh" 2>/dev/null | tail -1)"
+  if [ -z "$(printf '%s' "$bases" | tr -d ' ')" ]; then
+    bases="$(git -C "$1" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)"; bases="${bases#*/}"
+    [ -n "$bases" ] || bases="main master"
+  fi
+  for d in $2; do for b in $bases; do [ "$d" = "$b" ] && return 0; done; done
+  return 1
 }
 
 # 未 push のコミットを持つ、ローカルのブランチ・タグ・HEAD の先端（重複なし）。HEAD を含めるのは、
@@ -296,7 +310,7 @@ scan_git() { # $@ = git の後ろの語
   esac
   # push される ref（1.9.1）。関門は push するものだけを見る（手元の無関係なブランチで止めない）。
   # 「*」= 手元の全部（--all など・push.default=matching・remote.*.push・glob の refspec）、「-」= コミットを上げない（削除だけ）
-  local specs="" s remote_seen=0 all=0 del=0
+  local specs="" dests="" s remote_seen=0 all=0 del=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --all|--branches|--mirror|--tags) all=1 ;;
@@ -305,10 +319,11 @@ scan_git() { # $@ = git の後ろの語
       --repo=*) remote_seen=1 ;;
       -*) ;;
       *) if [ "$remote_seen" -eq 0 ]; then remote_seen=1
-         elif [ "$1" = tag ] && [ $# -ge 2 ]; then shift; specs="$specs refs/tags/$1"
+         elif [ "$1" = tag ] && [ $# -ge 2 ]; then shift; specs="$specs refs/tags/$1"; dests="$dests ?"
          else
            case "$1" in *'*'*) all=1 ;; esac
            s="${1#+}"; s="${s%%:*}"
+           [ -n "$s" ] && dests="$dests $(dest_branch "$gdir" "${1#+}")"
            [ -n "$s" ] && specs="$specs $s"      # 「:<先>」は削除なのでコミットは上がらない
          fi ;;
     esac
@@ -320,9 +335,19 @@ scan_git() { # $@ = git の後ろの語
   elif [ "$(git -C "$gdir" config --get push.default 2>/dev/null)" = matching ] ||
        [ -n "$(git -C "$gdir" config --get-regexp '^remote\..*\.push$' 2>/dev/null)" ]; then specs="*"
   else specs="HEAD"                                # refspec 無し: 今のブランチ（push.default の既定 simple）
+    s="$(git -C "$gdir" rev-parse --abbrev-ref '@{push}' 2>/dev/null)" && dests="${s#*/}" || dests="$(dest_branch "$gdir" HEAD)"
   fi
+  case " $dests " in *" ? "*) dests="*" ;; esac
+  [ "$specs" != "*" ] || dests="*"
   targets="$targets
-${gdir}	${specs# }"
+${gdir}	${specs# }	${dests# }"
+}
+# refspec の push 先のブランチ名。ブランチと決められなければ「?」
+dest_branch() { # <リポジトリ> <refspec>
+  local d="${2##*:}"
+  if [ "$d" = HEAD ] || [ "$d" = "@" ]; then d="$(git -C "$1" symbolic-ref -q --short HEAD 2>/dev/null)"; fi
+  d="${d#refs/heads/}"
+  case "$d" in ''|refs/*|*'*'*) echo "?" ;; *) echo "$d" ;; esac
 }
 while IFS= read -r line; do
   set -f; set -- $line; set +f
@@ -368,8 +393,8 @@ is_stamped() { # <リポジトリ> <印のファイル> <コミット>
   done
   return 1
 }
-gate_repo() { # <リポジトリのディレクトリ> <push される ref（空白区切り）| * | ->
-  local dir="$1" spec="$2" gd tips="" t c missing="" stamp scope stamp_cmd
+gate_repo() { # <リポジトリのディレクトリ> <push される ref（空白区切り）| * | -> <push 先のブランチ（空白区切り）| *>
+  local dir="$1" spec="$2" dests="$3" mode gd tips="" t c missing="" stamp scope stamp_cmd
   [ -d "$dir" ] || deny "agent-harness: push-gate: push 先のディレクトリ（${dir}）が辿れない。判定できないので止めた。"
   gd="$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null)" || return 0   # git の外での push は git 自身が失敗する
   [ "$spec" = "-" ] && return 0                                                # 削除だけの push はコミットを上げない
@@ -397,18 +422,20 @@ gate_repo() { # <リポジトリのディレクトリ> <push される ref（空
     # 2.8.0 から既定では求めない（決定 0015 の追補。フルは計画の最終レビューの前とリリースの前に回す。
     # push のたびに求めると、検査の時間とトークンが反復ごとに膨らむ）。求めるのは次のどちらか:
     #   git config harness.pushRequiresCheck true（その clone だけ。false なら checks.sh より優先して外す）
-    #   .harness/checks.sh の行頭に PUSH_FULL_CHECK=always（プロジェクトとして commit する）
+    #   .harness/checks.sh の行頭に PUSH_FULL_CHECK=always（プロジェクトとして commit する）。base なら、PUSH_BASES の
+    #   ブランチへの push のときだけ求める（作業ブランチの push には求めない。決定 0045）
     # 求めるときも、on を書いた検査があるときだけ（1.9.0）。on が無ければ普段の check が毎回全部回る。
     if [ -f "$dir/.harness/checks.sh" ] &&
        grep -qE '^[[:space:]]*check([[:space:]]+(fast|serial))*[[:space:]]+on[[:space:]]' "$dir/.harness/checks.sh" 2>/dev/null &&
-       [ "$(push_full_check_mode "$dir")" = always ]; then
+       mode="$(push_full_check_mode "$dir")" && [ "$mode" != never ] &&
+       { [ "$mode" = always ] || pushes_to_base "$dir" "$dests"; }; then
       local unchecked=""
       local tr
       for t in $tips; do   # 記録は検査した中身（ツリー）のハッシュ。先端のツリーと照らす
         tr="$(git -C "$dir" rev-parse -q --verify "$t^{tree}" 2>/dev/null)"
         awk -F'\t' -v t="$tr" 't!="" && $1==t{f=1} END{exit f?0:1}' "$gd/harness-check-passed" 2>/dev/null || unchecked="$unchecked ${t:0:7}"
       done
-      [ -n "$unchecked" ] && deny "agent-harness: push-gate: push する先端でフルの検査が通っていない（${unchecked# }）。普段の harness check は差分に関係する検査だけなので、push の前に bash .harness/bin/harness check --full を回す（全部通れば検査した中身が記録され、その中身のコミットなら push できる）。落ちたら直してコミットし、レビューと印をやり直す。このプロジェクトで求めないなら .harness/checks.sh の PUSH_FULL_CHECK=always を外す（この clone だけなら git config harness.pushRequiresCheck false）。"
+      [ -n "$unchecked" ] && deny "agent-harness: push-gate: push する先端でフルの検査が通っていない（${unchecked# }）。普段の harness check は差分に関係する検査だけなので、push の前に bash .harness/bin/harness check --full を回す（全部通れば検査した中身が記録され、その中身のコミットなら push できる）。落ちたら直してコミットし、レビューと印をやり直す。このプロジェクトで求めないなら .harness/checks.sh の PUSH_FULL_CHECK を外す（この clone だけなら git config harness.pushRequiresCheck false）。"
     fi
     return 0
   fi
@@ -422,7 +449,8 @@ while IFS= read -r t; do
   [ -n "$t" ] || continue
   case "$seen" in *"|$t|"*) continue ;; esac
   seen="$seen|$t|"
-  gate_repo "${t%%	*}" "${t#*	}"
+  r="${t#*	}"
+  gate_repo "${t%%	*}" "${r%%	*}" "${r#*	}"
 done <<EOF3
 $targets
 EOF3

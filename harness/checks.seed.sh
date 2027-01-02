@@ -25,6 +25,10 @@
 #   並列に回すなら、このファイルの先頭（最初の check より前）に CHECK_JOBS=auto（または数）を書く。
 #   push のたびに --full（全部）を通すことを求めるなら、先頭に PUSH_FULL_CHECK=always を書く（既定は求めない。2.8.0。
 #   on を書いた検査があるときだけ効く。この clone だけなら git config harness.pushRequiresCheck true / false）。
+#   base と書くと、確認済みの基点のブランチへの push のときだけ求める（作業ブランチの push には求めない）。
+#   基点のブランチは PUSH_BASES="main stage4" のように書く（無ければ既定ブランチだけ）。公開リポジトリへの push の関門は、
+#   push 先の既定ブランチにあるこの行を読み、基点に無いコミットだけを検査する。
+#   クラウドの会話（claude --cloud）で質問の画面と承認の要求を断り、文章で質問させるには CLOUD_NO_PROMPTS=always を書く。
 #   Claude Code が、変えた内容で harness check を通さないまま終わろうとしたら差し戻すには、先頭に STOP_CHECK=always を
 #   書く（2.17.0。既定は求めない。3 回で打ち切る。普段の harness check が数分以内で終わるプロジェクト向け）。
 #   rerun "<コマンド>" を付けた検査は、harness check --task / --retry で落ちたときの回し直しにそのコマンドを使う

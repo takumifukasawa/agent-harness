@@ -28,8 +28,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=\"${CLAUDE_PROJECT_DIR:-.}\"; f=\"$d/.harness/scripts/session-start.sh\"; if [ -f \"$f\" ]; then bash \"$f\"; exit 0; fi; c=\"$(cd \"$d\" && cd \"$(git rev-parse --git-common-dir 2>/dev/null)\" 2>/dev/null && pwd -P)\"; m=\"${c%/.git}\"; if [ -n \"$c\" ] && [ \"$m\" != \"$c\" ] && [ \"$m\" != \"$(cd \"$d\" && pwd -P)\" ] && [ -f \"$m/.harness/bin/harness\" ] && o=\"$(cd \"$d\" && bash \"$m/.harness/bin/harness\" bootstrap 2>/dev/null)\" && [ -n \"$o\" ]; then printf '%s\\n' \"$o\"; else printf '%s\\n' '{\"systemMessage\": \"[harness] この作業ツリーにはハーネスの配布物（スキル・CLI・push の関門）が入っていない（lockfile 方式でコミットしない）。harness install を回す。main worktree に入っていれば、その CLI で: bash <main worktree>/.harness/bin/harness install 。どこにも無ければ: curl -fsSL https://raw.githubusercontent.com/takumifukasawa/agent-harness/main/bin/harness | bash -s -- install\", \"hookSpecificOutput\": {\"hookEventName\": \"SessionStart\", \"additionalContext\": \"[harness] この作業ツリーにはハーネスの配布物（スキル・CLI・push の関門）が入っていない（lockfile 方式でコミットしない）。harness install を回す。main worktree に入っていれば、その CLI で: bash <main worktree>/.harness/bin/harness install 。どこにも無ければ: curl -fsSL https://raw.githubusercontent.com/takumifukasawa/agent-harness/main/bin/harness | bash -s -- install\"}}'; fi; true",
-            "timeout": 60
+            "command": "d=\"${CLAUDE_PROJECT_DIR:-.}\"; if [ \"${CLAUDE_CODE_REMOTE:-}\" = true ] && ! [ -f \"$(cd \"$d\" && cd \"$(git rev-parse --git-common-dir)\" && pwd)/harness-cloud-ready\" ]; then m=\"$d/.harness/manifest.json\"; s=\"$HOME/.cache/agent-harness/cloud/src\"; u=\"$(sed -n 's/^  \"source\": *\"\\([^\"]*\\)\".*/\\1/p' \"$m\" | head -1)\"; c=\"$(sed -n 's/^  \"source_commit\": *\"\\([^\"]*\\)\".*/\\1/p' \"$m\" | head -1)\"; rm -rf \"$s\"; if [ -n \"$c\" ] && git clone -q --no-checkout \"$u\" \"$s\" >/dev/null 2>&1 && git -C \"$s\" checkout -q --detach \"$c\" >/dev/null 2>&1 && [ -f \"$s/harness/scripts/cloud-setup.sh\" ]; then exec bash \"$s/harness/scripts/cloud-setup.sh\" \"$d\"; fi; printf '%s\\n' '{\"systemMessage\": \"[harness-cloud] v=1 FAILED step=harness\", \"hookSpecificOutput\": {\"hookEventName\": \"SessionStart\", \"additionalContext\": \"[harness-cloud] v=1 FAILED step=harness\\nクラウドの準備に失敗したので、この会話からは push できない（.harness/manifest.json に固定したバージョンの agent-harness を取れない）。commit は残し、push できないことを返答に書く。--no-verify や設定の変更で避けない。\"}}'; exit 0; fi; f=\"$d/.harness/scripts/session-start.sh\"; if [ -f \"$f\" ]; then bash \"$f\"; exit 0; fi; c=\"$(cd \"$d\" && cd \"$(git rev-parse --git-common-dir 2>/dev/null)\" 2>/dev/null && pwd -P)\"; m=\"${c%/.git}\"; if [ -n \"$c\" ] && [ \"$m\" != \"$c\" ] && [ \"$m\" != \"$(cd \"$d\" && pwd -P)\" ] && [ -f \"$m/.harness/bin/harness\" ] && o=\"$(cd \"$d\" && bash \"$m/.harness/bin/harness\" bootstrap 2>/dev/null)\" && [ -n \"$o\" ]; then printf '%s\\n' \"$o\"; else printf '%s\\n' '{\"systemMessage\": \"[harness] この作業ツリーにはハーネスの配布物（スキル・CLI・push の関門）が入っていない（lockfile 方式でコミットしない）。harness install を回す。main worktree に入っていれば、その CLI で: bash <main worktree>/.harness/bin/harness install 。どこにも無ければ: curl -fsSL https://raw.githubusercontent.com/takumifukasawa/agent-harness/main/bin/harness | bash -s -- install\", \"hookSpecificOutput\": {\"hookEventName\": \"SessionStart\", \"additionalContext\": \"[harness] この作業ツリーにはハーネスの配布物（スキル・CLI・push の関門）が入っていない（lockfile 方式でコミットしない）。harness install を回す。main worktree に入っていれば、その CLI で: bash <main worktree>/.harness/bin/harness install 。どこにも無ければ: curl -fsSL https://raw.githubusercontent.com/takumifukasawa/agent-harness/main/bin/harness | bash -s -- install\"}}'; fi; true",
+            "timeout": 300
           }
         ]
       },
@@ -50,6 +50,26 @@
           {
             "type": "command",
             "command": "f=\"${CLAUDE_PROJECT_DIR:-.}/.harness/scripts/push-gate.sh\"; if [ -f \"$f\" ]; then bash \"$f\"; fi; exit 0",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": ": harness-cloud-guard; [ \"${CLAUDE_CODE_REMOTE:-}\" = true ] || exit 0; p=\"$(cat)\"; d=\"${CLAUDE_PROJECT_DIR:-.}\"; printf '%s' \"$p\" | grep -qE 'git([^a-zA-Z].*)?[^a-zA-Z_-]push([^a-zA-Z_-]|$)|hooksPath|GIT_CONFIG' || exit 0; g=\"$(cd \"$d\" && cd \"$(git rev-parse --git-common-dir)\" && pwd)\"; if ! [ -f \"$g/harness-cloud-ready\" ] || ! [ -f \"$d/.harness/scripts/pre-push.sh\" ] || [ \"$(git -C \"$d\" config --get core.hooksPath)\" != .githooks ]; then echo 'agent-harness: クラウドの準備が済んでいないので push を止めた（記録: ~/.cache/agent-harness/cloud/setup.log）。commit は残し、止まったことを返答に書いて終える。' >&2; elif printf '%s' \"$p\" | grep -qE -e '--no-veri|hooksPath|GIT_CONFIG'; then echo 'agent-harness: push の関門を避ける指定（--no-verify、core.hooksPath、GIT_CONFIG）は止める。関門が止めた理由を直すか、返答に書いて利用者に聞く。' >&2; else exit 0; fi; echo '[harness-gate] v=1 STOP reason=setup' >&2; exit 2",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": ": harness-cloud-no-prompts; [ \"${CLAUDE_CODE_REMOTE:-}\" = true ] && grep -qE '^[[:space:]]*CLOUD_NO_PROMPTS=[\"'\\'']?always' \"${CLAUDE_PROJECT_DIR:-.}/.harness/checks.sh\" 2>/dev/null || exit 0; echo 'agent-harness: この会話では質問の画面に答えられない。質問、選択肢、推奨案とその理由を返答に文章で書き、返答を終える。利用者は次のメッセージで答える。' >&2; exit 2",
             "timeout": 10
           }
         ]
@@ -74,6 +94,17 @@
             "type": "command",
             "command": "f=\"${CLAUDE_PROJECT_DIR:-.}/.harness/scripts/stop-gate.sh\"; if [ -f \"$f\" ]; then bash \"$f\"; fi; exit 0",
             "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": ": harness-cloud-no-prompts; [ \"${CLAUDE_CODE_REMOTE:-}\" = true ] && grep -qE '^[[:space:]]*CLOUD_NO_PROMPTS=[\"'\\'']?always' \"${CLAUDE_PROJECT_DIR:-.}/.harness/checks.sh\" 2>/dev/null || exit 0; printf '%s\\n' '{\"hookSpecificOutput\": {\"hookEventName\": \"PermissionRequest\", \"decision\": {\"behavior\": \"deny\", \"message\": \"agent-harness: この会話では承認を受けられない。承認の要らない安全な方法を採るか、必要な操作と理由を返答に書いて終える。\"}}}'",
+            "timeout": 10
           }
         ]
       }

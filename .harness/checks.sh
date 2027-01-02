@@ -61,7 +61,10 @@ check on "bin/harness harness/adapters/claude/settings.fragment.json tests/autou
 check on "harness/adapters/claude/push-gate.sh tests/push-gate.sh" "push gate scenarios"         "bash tests/push-gate.sh"
 check on "harness/adapters/claude/stop-gate.sh harness/adapters/claude/settings.fragment.json harness/scripts/check.sh tests/stop-gate.sh" "stop gate scenarios" "bash tests/stop-gate.sh"
 # 公開リポジトリへの push の関門（git の pre-push。決定 0028）
-check on "harness/scripts/pre-push.sh bin/harness tests/pre-push.sh" "pre-push scenarios"      "bash tests/pre-push.sh"
+check on "harness/scripts/pre-push.sh bin/harness tests/pre-push.sh" "pre-push scenarios (gate)"  "bash tests/pre-push.sh gate"
+check on "harness/scripts/pre-push.sh bin/harness tests/pre-push.sh" "pre-push scenarios (names)" "bash tests/pre-push.sh names"
+# クラウドの会話の準備と、クラウドでだけ働く hook（決定 0045）
+check on "harness/scripts/ harness/adapters/claude/ bin/harness tests/cloud.sh" "cloud scenarios" "bash tests/cloud.sh"
 # 公開してはいけないもの（パス・メールアドレス・トークン・非公開リンク。固有名は一覧があれば）を stage した差分で止める。
 # 検査の中身は leak-audit（agent-skills）が唯一の正。commit-msg は .githooks/ にあり、push のときは pre-push.sh が見る。leak-audit が無い PC では
 # 警告して通す（決定 0013 の T01〜T04 をこれで置き換えた。計画 payload-containment）。

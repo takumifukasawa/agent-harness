@@ -5,6 +5,16 @@ semver: managed ファイルの移動・マーカー形式変更は major、ル�
 
 ## [Unreleased]
 
+- 変更（push の関門）: **公開リポジトリへの push は、誰も確認していない名前の候補が push する範囲にあれば止める**（[決定 0045](docs/decisions/0045-check-unknown-names-at-push.md)）。語ごとに、`pre-push.sh --common <語>`（一般語・技術用語。AI が判定してよい）か `--approved <語>`（利用者が公開してよいと答えた語）で記録する。コミットに付ける `--reviewed` は廃止した。uv が要る。
+- 変更（push の関門）: 検査の範囲から除くのを、push 先の全ブランチから基点のブランチだけに変えた。基点は `.harness/checks.sh` の `PUSH_BASES` で登録する（push 先の既定ブランチにある値を使う。無ければ既定ブランチ）。
+- 追加（push の関門）: push せずに検査する `pre-push.sh --check <commit> --url <push 先>` と `--check-text <ファイル>`。結果を、ほかの道具が読める 1 行（`[harness-gate] v=1 PASS|SKIP|STOP …`）で出す。
+- 追加: **クラウドの会話（`claude --cloud`）の準備。** SessionStart hook が、配布物、leak-audit、gitleaks、uv、辞書を入れる。失敗したら push を止める。クラウドでは自動 update をしない。
+- 追加: `CLOUD_NO_PROMPTS=always`（クラウドで質問の画面と承認の要求を断る。既定は断らない）と、`PUSH_FULL_CHECK=base`（基点のブランチへの push のときだけフルの検査の記録を求める）。
+- **プロジェクト側で必要な作業**:
+  1. 公開リポジトリへ push する PC では、agent-skills を更新し（leak-audit の `find_candidates.py` に `--range` があるバージョン）、uv を入れる。無いと公開の push が止まる。
+  2. `bash .harness/bin/harness update`（自動で上がる）。`.claude/settings.json` の変更も commit する。クラウドの準備はこのファイルから始まる。
+  3. 既定ブランチのほかにも確認済みのブランチがあれば、`.harness/checks.sh` の先頭に `PUSH_BASES="main stage4"` のように書き、既定ブランチに入れる。
+
 ## [2.46.1] - 2027-01-01
 
 - 変更（共通ルール）: 呼び名は、spec や決定の定義、画面の文言、docs とコードで使われている語の順に採る。用語表を作る案内はやめた。語の一覧は手で保守することになり、定義や画面の文言と二重になるため。

@@ -826,11 +826,12 @@ if [ -f "$ROOT/.harness/checks.sh" ]; then
     true)  pf="求める（git config harness.pushRequiresCheck true。この clone だけ）" ;;
     false) pf="求めない（git config harness.pushRequiresCheck false。この clone だけ）" ;;
     *) if [ "$pf_file" = always ]; then pf="求める（.harness/checks.sh の PUSH_FULL_CHECK=always）"
+       elif [ "$pf_file" = base ]; then pf="基点のブランチへの push だけ求める（.harness/checks.sh の PUSH_FULL_CHECK=base）"
        else pf="求めない（既定。--full は計画の最終レビューの前とリリースの前に回す）"; fi ;;
   esac
   case "$pf" in
-    求める*) pf_fix="求めないなら .harness/checks.sh の PUSH_FULL_CHECK=always を消す（git config なら harness.pushRequiresCheck を外す）" ;;
-    *) pf_fix="push のたびに求めるなら .harness/checks.sh の先頭に PUSH_FULL_CHECK=always（on を書いた検査があるときだけ効く）" ;;
+    求める*|基点*) pf_fix="求めないなら .harness/checks.sh の PUSH_FULL_CHECK を消す（git config なら harness.pushRequiresCheck を外す）" ;;
+    *) pf_fix="push のたびに求めるなら .harness/checks.sh の先頭に PUSH_FULL_CHECK=always、基点のブランチへの push だけなら base（on を書いた検査があるときだけ効く）" ;;
   esac
   report INFO "push の前の harness check --full: ${pf}" "$pf_fix"
 fi
