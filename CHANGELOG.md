@@ -10,6 +10,7 @@ semver: managed ファイルの移動・マーカー形式変更は major、ル�
 - 追加（push の関門）: push せずに検査する `pre-push.sh --check <commit> --url <push 先>` と `--check-text <ファイル>`。結果を、ほかの道具が読める 1 行（`[harness-gate] v=1 PASS|SKIP|STOP …`）で出す。
 - 追加: **クラウドの会話（`claude --cloud`）の準備。** SessionStart hook が、配布物、leak-audit、gitleaks、uv、辞書を入れる。失敗したら push を止める。クラウドでは自動 update をしない。
 - 追加: `CLOUD_NO_PROMPTS=always`（クラウドで質問の画面と承認の要求を断る。既定は断らない）と、`PUSH_FULL_CHECK=base`（基点のブランチへの push のときだけフルの検査の記録を求める）。
+- 変更（スキル）: `harness` と `task-orchestrate` の description から `<…>` を除いた（公式の書式の決まり）。`threads.md` に目次を足した。
 - **プロジェクト側で必要な作業**:
   1. 公開リポジトリへ push する PC では、agent-skills を更新し（leak-audit の `find_candidates.py` に `--range` があるバージョン）、uv を入れる。無いと公開の push が止まる。
   2. `bash .harness/bin/harness update`（自動で上がる）。`.claude/settings.json` の変更も commit する。クラウドの準備はこのファイルから始まる。
