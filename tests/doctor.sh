@@ -43,6 +43,7 @@
 # implementer.md 欠落 / B9 の role-reviewer 欠落。いずれも harness update で復元できる）は
 # ensure_fail_bundle が同様に 1 つのプロジェクトにまとめて壊す。
 set -u
+unset HARNESS_SOURCE   # 付いたまま回すと、使い捨てではなくその作業ツリーに書き込む
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BASH_BIN="$(command -v bash)"

@@ -94,6 +94,9 @@ cat >"$LEAK_AUDIT_DIR/scripts/find_candidates.py" <<'PYEOF'
 import re, subprocess, sys
 a = sys.argv[1:]
 STRICT = "--strict" in a
+LIMIT = "--timeout" in a
+import os
+if os.environ.get("NAMES_SLOW"): print("not finished", file=sys.stderr); sys.exit(3 if LIMIT else 0)
 def vals(k): return [a[i + 1] for i, x in enumerate(a) if x == k]
 def git(*x): return subprocess.run(["git", *x], capture_output=True, encoding="utf-8", check=True).stdout
 text = " ".join(vals("--ref"))
@@ -218,6 +221,12 @@ CURL_SAYS="$PRIVATE"; pp --check "$SIDE" --url "$URL"; CURL_SAYS="$PUBLIC"
 expect "C5: 非公開なら SKIP" pass "SKIP visibility=private"
 printf 'ask XnewName\n' >"$WORK/t.txt"; pp --check-text "$WORK/t.txt"
 expect "C6: --check-text は文の中の候補で止める" stop "STOP reason=unknown-names"
+for i in {a..z}{a..n}; do echo "Xmany$i"; done >"$WORK/t.txt"; pp --check-text "$WORK/t.txt"
+n="$(printf '%s\n' "$OUT" | grep -c 'gate-detail.*Xmany')"
+expect "C9: 候補が多ければ種類ごとに 30 件で切り、残りの件数・一覧の場所・基点の登録を案内する" stop "ほか 334 件"
+[ "$n" = 30 ] && [ "$(wc -l <"$W/.git/harness-name-candidates" | tr -d ' ')" = 364 ] && printf '%s' "$OUT" | grep -q PUSH_BASES && CODE=0 || CODE=1
+expect "C9b: 出すのは 30 件、ファイルには全件" pass
+pp --common Xmanyzn;                       expect "C9c: 画面に出ていない候補も --common で記録できる" pass "1 語"
 printf 'about PRIVNAME\n' >"$WORK/t.txt"; pp --check-text "$WORK/t.txt"
 expect "C7: --check-text は登録済みの語でも止める" stop "detail\] scan: found PRIVNAME"
 printf 'plain\n' >"$WORK/t.txt"; pp --check-text "$WORK/t.txt" --url "$URL"
@@ -293,8 +302,10 @@ g -C "$W" reset -q --hard "$TIP"; rm -f "$NAMES"
 # ---------------------------------------------------------------- 検査できないとき
 LEAK_AUDIT_DIR="$WORK/none" gate "$(upd)"
 expect "M1: 公開で leak-audit が無ければ止め、入れ方を言う" stop "検査に要るものが無い.*leak-audit"
-sed -i.bak "s/--strict/--old/" "$LEAK_AUDIT_DIR/scripts/find_candidates.py"; gate "$(upd)"; mv "$LEAK_AUDIT_DIR/scripts/find_candidates.py.bak" "$LEAK_AUDIT_DIR/scripts/find_candidates.py"
+sed -i.bak "s/--timeout/--old/" "$LEAK_AUDIT_DIR/scripts/find_candidates.py"; gate "$(upd)"; mv "$LEAK_AUDIT_DIR/scripts/find_candidates.py.bak" "$LEAK_AUDIT_DIR/scripts/find_candidates.py"
 expect "M1c: 範囲の指定に対応していない古い leak-audit なら止め、更新を言う" stop "agent-skills を更新"
+NAMES_SLOW=1 gate "$(upd)"
+expect "M1d: 候補出しが上限の時間で終わらなければ止める" stop "STOP reason=error"
 GL_ERR=1 gate "$(upd)"
 expect "M1b: gitleaks がエラーを出して 0 で終わっても、通さない" stop "検査が失敗した"
 mv "$W/.public-check.local" "$W/.public-check.off"; gate "$(upd)"

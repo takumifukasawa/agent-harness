@@ -7,6 +7,7 @@
 # setup は使い捨ての $WORK に $PROJ を用意し、expect は expect_* / errors で表明する。
 # tests/doctor.sh と同じ枠・共有 init フィクスチャを使う。setup 失敗は FAIL にする。
 set -u
+unset HARNESS_SOURCE   # 付いたまま回すと、使い捨てではなくその作業ツリーに書き込む
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BASH_BIN="$(command -v bash)"

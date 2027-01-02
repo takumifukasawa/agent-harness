@@ -40,7 +40,7 @@ root="$(git rev-parse --show-toplevel)" || exit 1
 common_dir="$(cd "$(git rev-parse --git-common-dir)" && pwd)" || exit 1     # worktree の間で共有する置き場
 main="$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
 COMMON_WORDS="$common_dir/harness-common-words"       # --common の記録: <語><TAB><種類><TAB><日付>
-CANDIDATES="$common_dir/harness-name-candidates"      # 最後に止めたときの候補: <種類><TAB><語>
+CANDIDATES="$common_dir/harness-name-candidates"      # 最後に止めたときの候補の全件: <種類><TAB><語><TAB><場所>
 # クラウドの準備（cloud-setup.sh）が入れた道具
 CLOUD_DIR="$HOME/.cache/agent-harness/cloud"
 in_cloud && export PATH="$CLOUD_DIR/bin:$HOME/.local/bin:$PATH"
@@ -258,7 +258,7 @@ missing=""
 [ -n "$PY" ] || missing="$missing Python 3.8 以上。"
 command -v gitleaks >/dev/null 2>&1 || missing="$missing gitleaks（brew install gitleaks / scoop install gitleaks）。"
 command -v uv >/dev/null 2>&1 || missing="$missing uv（brew install uv / scoop install uv）。"
-if [ -n "$la" ] && ! grep -q -- '"--strict"' "$la/scripts/find_candidates.py" 2>/dev/null; then
+if [ -n "$la" ] && ! grep -q -- '"--timeout"' "$la/scripts/find_candidates.py" 2>/dev/null; then
   missing="$missing 新しい leak-audit（今のものは push の範囲だけを見る指定に対応していない。agent-skills を更新する）。"
 fi
 
@@ -302,12 +302,23 @@ leaks() { # gitleaks の引数。中の git が失敗しても 0 で終わるの
 UV_NET=--offline     # 辞書が手元にあればネットワークに出ない
 uv_python() { uv run -q $UV_NET --no-project --python 3 --with "$JANOME" --with "$WORDFREQ" python "$@" </dev/null; }
 if command -v uv >/dev/null 2>&1; then uv_python -c 'import janome, wordfreq' >/dev/null 2>&1 || UV_NET=""; fi
+# 名前の候補出しにかける時間の上限（秒。この検査全体の始まりから数える）。超えたら通さずに止める
+NAMES_LIMIT="${HARNESS_NAMES_TIMEOUT:-180}"
 common_n=0; approved_n=0
 : >"$work/unknown"
 unknown_names() { # find_candidates.py の引数。確認済みの語を除いた残りを $work/unknown に足す
-  local b
+  local b left rc
   set -f; for b in $bases; do set -- "$@" --base "$b"; done; set +f
-  if ! uv_python "$la/scripts/find_candidates.py" --names --strict --top 0 --known /dev/null "$@" >"$work/cand" 2>"$work/cand-err"; then
+  left=$((NAMES_LIMIT - SECONDS)); [ "$left" -gt 0 ] || left=1
+  uv_python "$la/scripts/find_candidates.py" --names --strict --top 0 --timeout "$left" --known /dev/null "$@" \
+    >"$work/cand" 2>"$work/cand-err"; rc=$?
+  if [ "$rc" = 3 ]; then
+    detail <"$work/cand-err"; because error
+    notes="${notes}- 名前の候補を出す検査が ${NAMES_LIMIT} 秒で終わらなかったので、通さずに止めた。PC の負荷が高ければ下がってからやり直す。
+  差分が大きいだけなら、環境変数 HARNESS_NAMES_TIMEOUT=<秒> で上限を延ばせる。
+"
+    return
+  elif [ "$rc" != 0 ]; then
     detail <"$work/cand-err"; because missing-tool
     notes="${notes}- 名前の候補を出せなかった（上の出力）。辞書（janome と wordfreq）は uv が取ってくるので、ネットワークを確かめる。
 "
@@ -348,7 +359,7 @@ fi
 if [ -s "$work/unknown" ]; then
   because unknown-names
   sort -u "$work/unknown" -o "$work/unknown"
-  cut -f1,2 "$work/unknown" >"$CANDIDATES"
+  cp "$work/unknown" "$CANDIDATES"
 fi
 
 [ -s "$names" ] || [ -n "$local_terms" ] || say "agent-harness: 注意: 非公開リポジトリの名前を集められず（gh が無いか、ログインしていない）、登録済みの語の一覧（.public-check.local）も無い。一般的な単語と同じ名前は見つけられない。"
@@ -377,7 +388,14 @@ case ",$reasons," in *,leak,*)
 esac
 case ",$reasons," in *,unknown-names,*)
   say "- 誰も確認していない名前の候補がある（種類、語、場所）:"
-  detail <"$work/unknown"
+  # 種類ごとに先頭の 30 件だけ出す（AI の文脈に全部入るため。基点が古いと 1 万件を超える）
+  awk -F'\t' -v max=30 '
+    $1!=k { if (n>max) print k "\tほか " n-max " 件"; k=$1; n=0 }
+    { if (++n<=max) print }
+    END { if (n>max) print k "\tほか " n-max " 件" }' "$work/unknown" | detail
+  n="$(wc -l <"$work/unknown" | tr -d ' ')"
+  say "  全 ${n} 件の一覧: ${CANDIDATES}"
+  [ "$n" -le 300 ] || say "  候補が多いので、基点が古い可能性がある。公開済みで確認済みのブランチがほかにあるなら、push 先の既定ブランチの .harness/checks.sh に PUSH_BASES=\"main stage4\" のように書く（利用者に確かめてから）。"
   say "  1. 一般語と技術用語だけで説明できる語は、AI が判定してよい: ${self} --common <語>..."
   say "  2. 人名・会社名・製品名・ほかのプロジェクトの名前らしい語と、迷う語は、AI が確認済みにしない。push もしない。"
   say "     「このリポジトリのコードで定義した名前だから」は、通す理由にならない。commit を残し、語と場所と直し方の案を返答に書き、公開してよいかを利用者に聞いて終える。"
