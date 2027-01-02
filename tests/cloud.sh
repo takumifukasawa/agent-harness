@@ -90,7 +90,7 @@ expect "S11: クラウドでは自動 update をしない" 0 "止めている（
 # ---- 準備の後の guard ----
 hook PreToolUse harness-cloud-guard "$(bash_in 'git push -u origin HEAD')"; expect "G3: 準備が済めば push を通す（検査は git の pre-push）" 0
 for c in 'git push --no-verify' 'git push origin x --no-verif' 'git -c core.hooksPath=/dev/null push' 'git config core.hooksPath /tmp/x' 'GIT_CONFIG_COUNT=1 git push'; do
-  hook PreToolUse harness-cloud-guard "$(bash_in "$c")"; expect "G4: 関門を避ける指定を止める: $c" 2 "避ける指定"
+  hook PreToolUse harness-cloud-guard "$(bash_in "$c")"; expect "G4: 関門を避ける指定を止める: $c" 2 'STOP reason=bypass$'
 done
 git -C "$P" config core.hooksPath /tmp/none
 hook PreToolUse harness-cloud-guard "$(bash_in 'git push')"; git -C "$P" config core.hooksPath .githooks

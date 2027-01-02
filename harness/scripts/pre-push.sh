@@ -24,6 +24,7 @@
 #   [harness-gate] v=1 PASS visibility=public|unknown ref=<ref> tip=<sha> base=<sha,…> unknown=0 common=<数> approved=<数>
 #   [harness-gate] v=1 SKIP visibility=private|local ref=<ref> tip=<sha>
 #   [harness-gate] v=1 STOP reason=<unknown-names|leak|missing-tool|setup|error>[,…] tip=<sha,…>
+#     ほかに reason=bypass を、関門を避ける指定を止めた .claude/settings.json の harness-cloud-guard が出す（tip は無い）
 #   [harness-gate-detail] …     語と場所。見つかった名前を含む
 # 終了コードは PASS / SKIP が 0、STOP が 1。
 #
@@ -55,6 +56,10 @@ local_file() { # <名前>
 # ---- 語の確認を記録する ----
 # 会社名・人名・アプリ ID・チケット番号の形をした語は、AI の判定では通さない
 needs_user() { case "$1" in ja-org|ja-proper-org|ja-proper-person|app-id|ticket-key) return 0 ;; esac; return 1; }
+# 利用者に聞く語（「株式会社◯◯」など）の一部か。本体だけを AI が確認済みにするのを防ぐ。含んでいる語を出す
+part_of_firm() { # <小文字の語>
+  W="$1" awk -F'\t' '$1 ~ /^(ja-org|ja-proper-org|ja-proper-person|app-id|ticket-key)$/ && index(tolower($2), ENVIRON["W"]) { print $2; exit }' "$CANDIDATES" 2>/dev/null
+}
 lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
 case "${1:-}" in
   --common)
@@ -64,6 +69,8 @@ case "${1:-}" in
       kind="$(W="$(lower "$w")" awk -F'\t' 'tolower($2)==ENVIRON["W"]{print $1; exit}' "$CANDIDATES" 2>/dev/null)"
       if [ -z "$kind" ]; then say "記録しなかった: ${w}（最後に止まったときの候補に無い）"; bad=1
       elif needs_user "$kind"; then say "記録しなかった: ${w}（${kind}。利用者に聞き、公開してよいと答えたら --approved で記録する）"; bad=1
+      elif firm="$(part_of_firm "$(lower "$w")")" && [ -n "$firm" ]; then
+        say "記録しなかった: ${w}（利用者に聞く語「${firm}」の一部。利用者が公開してよいと答えたら --approved で記録する）"; bad=1
       else printf '%s\t%s\t%s\n' "$(lower "$w")" "$kind" "$(date +%Y-%m-%d)" >>"$COMMON_WORDS" || exit 1; n=$((n + 1)); fi
     done
     echo "pre-push --common: ${n} 語を、一般語・技術用語として記録した"
